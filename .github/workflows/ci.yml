@@ -61,10 +61,19 @@ jobs:
         run: npm test
         working-directory: app
 
-      - name: Build images
-        run: ./scripts/local.sh build
+      # One step per image, so a failure points at the image that broke.
+      - name: Build sandbox image (Ubuntu, Git, AWS CLI, kubectl)
+        run: ./scripts/local.sh build sandbox
+      - name: Build Kubernetes simulator image (kwok from source, Kubernetes, etcd)
+        run: ./scripts/local.sh build k8s
+      - name: Build app image (Node.js web app + lesson content)
+        run: ./scripts/local.sh build app
+      - name: Pull AWS simulator image (moto)
+        run: ./scripts/local.sh build aws
       - name: End-to-end tests (solve every lesson; try to break out of the sandboxes)
-        run: E2E=1 CONTAINER_SOCKET=/var/run/docker.sock node --test test/
+        # One file at a time: each SandboxManager removes "orphaned" sandboxes on startup,
+        # which would include the other file's sandboxes if they ran in parallel.
+        run: E2E=1 CONTAINER_SOCKET=/var/run/docker.sock node --test --test-concurrency=1 "test/*.test.js"
         working-directory: app
 
       - name: Security scans (gitleaks files + history, shellcheck, hadolint, trivy fs/config/image)

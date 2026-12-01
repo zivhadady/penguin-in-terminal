@@ -61,7 +61,9 @@ trivy_report trivy-fs fs --scanners vuln,secret --severity "$SEVERITY" --ignore-
 check $? "trivy fs"
 
 step "Infrastructure-as-code + Containerfile misconfigurations (trivy config)"
-trivy_report trivy-config config --severity "$SEVERITY" --exit-code 1 --ignorefile .trivyignore --skip-dirs reports .
+# Only our own IaC/Containerfiles: third-party packages in node_modules ship their own Dockerfiles.
+trivy_report trivy-config config --severity "$SEVERITY" --exit-code 1 --ignorefile .trivyignore \
+  --skip-dirs reports --skip-dirs node_modules --skip-dirs app/node_modules .
 check $? "trivy config"
 
 for img in "$APP_IMAGE" "$SANDBOX_IMAGE" "$K8S_SIM_IMAGE"; do

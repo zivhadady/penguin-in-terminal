@@ -1,0 +1,9 @@
+2026-12-01T03:18:55.000000000Z stdout F 2026-12-01T03:18:55Z INFO  orders starting version=1.3.0
+2026-12-01T03:18:55.000000000Z stderr F panic: required environment variable DATABASE_URL is not set
+2026-12-01T03:18:55.000000000Z stdout F 
+2026-12-01T03:18:55.000000000Z stderr F goroutine 1 [running]:
+2026-12-01T03:18:55.000000000Z stderr F main.mustEnv({0x8a31f4, 0xc})
+2026-12-01T03:18:55.000000000Z stderr F 	/src/cmd/orders/main.go:31 +0xd4
+2026-12-01T03:18:55.000000000Z stderr F main.main()
+2026-12-01T03:18:55.000000000Z stderr F 	/src/cmd/orders/main.go:44 +0x5b
+2026-12-01T03:18:55.000000000Z stderr F exit status 2

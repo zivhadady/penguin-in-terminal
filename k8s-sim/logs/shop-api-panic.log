@@ -1,0 +1,12 @@
+2026-12-01T03:14:41.000000000Z stdout F 2026-12-01T03:14:41Z INFO  shop-api starting version=2.0.0 commit=b81e07d
+2026-12-01T03:14:41.000000000Z stdout F 2026-12-01T03:14:41Z INFO  loaded config from /etc/shop/config.yaml
+2026-12-01T03:14:41.000000000Z stdout F 2026-12-01T03:14:41Z INFO  feature flag "new-pricing" enabled
+2026-12-01T03:14:41.000000000Z stderr F panic: runtime error: invalid memory address or nil pointer dereference
+2026-12-01T03:14:41.000000000Z stderr F [signal SIGSEGV: segmentation violation code=0x1 addr=0x18 pc=0x6c1d2e]
+2026-12-01T03:14:41.000000000Z stdout F 
+2026-12-01T03:14:41.000000000Z stderr F goroutine 1 [running]:
+2026-12-01T03:14:41.000000000Z stderr F shop/internal/pricing.(*Engine).Load(0x0, {0xc0000a2000, 0x24})
+2026-12-01T03:14:41.000000000Z stderr F 	/src/internal/pricing/engine.go:57 +0x2e
+2026-12-01T03:14:41.000000000Z stderr F main.main()
+2026-12-01T03:14:41.000000000Z stderr F 	/src/cmd/shop-api/main.go:88 +0x3a5
+2026-12-01T03:14:41.000000000Z stderr F exit status 2
