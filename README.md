@@ -105,7 +105,7 @@ Learners are untrusted and have a shell, so isolation is the core design concern
 - One container per learner, **no network** (AWS/Kubernetes lessons: an internal-only network to their own simulator)
 - **Non-root**, all capabilities dropped, `no-new-privileges`, setuid bits stripped, **read-only** root
 - Memory (no swap), CPU, process and open-file limits; global cap on concurrent sandboxes
-- Strict CSP, origin checks on every API call and WebSocket, ALB + Cognito auth in AWS
+- Strict CSP, origin checks on every API call and WebSocket; sign-in via GitHub (or ALB + Cognito in AWS)
 - In production, sandboxes run under **gVisor** so learner syscalls never reach the host kernel
 
 Every pull request **attacks real sandboxes** to prove this still holds: escaping to root, writing
@@ -198,5 +198,6 @@ CI fails if any lesson has no end-to-end test.
 - [x] Security scanning locally and in CI
 - [x] CI/CD: SBOMs, CodeQL, dependency review, code review, signed + attested images, protected `main`
 - [x] Incident Response track: Linux disasters and Kubernetes recovery on a per-learner simulated cluster
-- [ ] **AWS deployment with Terraform**: VPC, ALB + Cognito, WAF, EC2 with gVisor, ECR, DynamoDB
+- [x] Multi-arch images (amd64 + arm64) and "Sign in with GitHub" for free hosting (Oracle Cloud Always Free)
+- [ ] AWS deployment (alternative): VPC, ALB + Cognito, WAF, EC2 with gVisor, ECR, DynamoDB
 - [ ] **Kubernetes track** basics (Pods, Deployments, Services) on the simulator

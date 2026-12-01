@@ -8,7 +8,7 @@ flowchart LR
   CI --> S[Scans<br/>gitleaks + trivy]
   CI --> B[SBOMs + checks]
   M[Merge to main / tag v*] --> CI2[CI again] --> P[Publish to GHCR<br/>scan gate, SBOM + provenance<br/>attestations, cosign signature]
-  P -. next phase .-> D[Deploy to AWS by digest]
+  P -. auto-update every 15 min .-> D[Server pulls the new main image]
 ```
 
 ## Workflows
@@ -20,7 +20,7 @@ flowchart LR
 | `scorecard.yml` | main, weekly, branch-protection changes | OpenSSF Scorecard: grades the repo's security practices, results in the Security tab |
 | `dependency-review.yml` | PRs | Blocks new dependencies with HIGH+ vulnerabilities or GPL/AGPL/SSPL licenses, and shows OpenSSF Scorecards |
 | `code-review.yml` | PRs | Claude reviews the diff against [REVIEW.md](../REVIEW.md), with inline comments and a verdict |
-| `release.yml` | push to `main`, tags `v*.*.*` | Runs CI, then for each image (`pit-app`, `pit-sandbox`, `pit-k8s`): build → CVE gate → push to GHCR → cosign sign → SLSA provenance + SBOM attestations |
+| `release.yml` | push to `main`, tags `v*.*.*` | Runs CI, then for each image (`pit-app`, `pit-sandbox`, `pit-k8s`): build natively on amd64 **and** arm64 runners → CVE gate → SBOM attestation per architecture → one multi-arch tag on GHCR → cosign sign (index + both architectures) → SLSA provenance |
 | `dependabot.yml` | weekly | Update PRs for npm, base images and pinned actions (7-day cooldown) |
 
 Every action is pinned to a full commit SHA, and every scanner image to an exact version.

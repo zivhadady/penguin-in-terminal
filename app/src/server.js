@@ -6,7 +6,7 @@ import websocket from '@fastify/websocket';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { config, assertSafeConfig } from './config.js';
-import { identify, sameOrigin } from './auth.js';
+import { identify, sameOrigin, githubAuth } from './auth.js';
 import { loadCatalog } from './lessons.js';
 import { createProgressStore, markStep } from './progress.js';
 import { SandboxManager } from './sandbox.js';
@@ -18,7 +18,7 @@ export async function buildServer({ sandboxes, catalog, store, logger = true } =
   assertSafeConfig();
   const app = Fastify({
     logger,
-    trustProxy: config.auth.mode === 'alb',
+    trustProxy: config.auth.mode === 'alb' || config.trustProxy,
     bodyLimit: 16 * 1024,
   });
 
@@ -63,6 +63,7 @@ export async function buildServer({ sandboxes, catalog, store, logger = true } =
   await app.register(fastifyStatic, { root: path.join(fitDir, 'lib'), prefix: '/vendor/xterm-fit/', decorateReply: false });
 
   app.get('/healthz', { config: { rateLimit: false } }, async () => ({ ok: true }));
+  if (config.auth.mode === 'github') await app.register(githubAuth().routes);
 
   // ---- authentication + CSRF guard for everything under /api ----
   app.addHook('onRequest', async (req, reply) => {
@@ -71,7 +72,9 @@ export async function buildServer({ sandboxes, catalog, store, logger = true } =
       return reply.code(403).send({ error: 'Cross-origin request rejected' });
     }
     req.user = await identify(req);
-    if (!req.user) return reply.code(401).send({ error: 'Please sign in again' });
+    if (!req.user) {
+      return reply.code(401).send({ error: 'Please sign in', signIn: config.auth.mode === 'github' ? '/auth/login' : null });
+    }
   });
 
   const lessonOr404 = (id, reply) => {
