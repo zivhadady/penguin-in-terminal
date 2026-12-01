@@ -11,5 +11,5 @@ PS1='\[\e[1;32m\]\u@penguin\[\e[0m\]:\[\e[1;34m\]\w\[\e[33m\]$(__pit_git_branch)
 alias ls='ls --color=auto'
 alias ll='ls -alF'
 alias grep='grep --color=auto'
-export EDITOR=nano
+export EDITOR=vim
 export GIT_PAGER=cat
