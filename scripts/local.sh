@@ -2,6 +2,7 @@
 # Run Penguin in Terminal locally, fully in containers (Podman or Docker).
 #
 #   ./scripts/local.sh up       build images and start the app on http://localhost:8080
+#   ./scripts/local.sh build [IMAGE]  build all images, or one: sandbox | k8s | app | aws
 #   ./scripts/local.sh down     stop the app and remove all learner sandboxes
 #   ./scripts/local.sh logs     follow app logs
 #   ./scripts/local.sh test     run unit + end-to-end lesson tests
@@ -31,15 +32,26 @@ socket() {
   fi
 }
 
+# build [sandbox|k8s|app|aws]: build one image, or all of them (the default).
 build() {
-  echo "==> Building sandbox image"
-  "$ENGINE" build ${FMT:-} -t "$SANDBOX_IMAGE" -f sandbox/Containerfile sandbox
-  echo "==> Building Kubernetes simulator image"
-  "$ENGINE" build ${FMT:-} -t "$K8S_SIM_IMAGE" -f k8s-sim/Containerfile k8s-sim
-  echo "==> Building app image"
-  "$ENGINE" build ${FMT:-} -t "$APP_IMAGE" -f app/Containerfile .
-  echo "==> Pulling AWS simulator image"
-  "$ENGINE" pull -q "$AWS_MOCK_IMAGE" >/dev/null
+  local what="${1:-all}"
+  case "$what" in all|sandbox|k8s|app|aws) ;; *) echo "unknown image: $what (sandbox|k8s|app|aws)" >&2; exit 2 ;; esac
+  if [ "$what" = all ] || [ "$what" = sandbox ]; then
+    echo "==> Building sandbox image"
+    "$ENGINE" build ${FMT:-} -t "$SANDBOX_IMAGE" -f sandbox/Containerfile sandbox
+  fi
+  if [ "$what" = all ] || [ "$what" = k8s ]; then
+    echo "==> Building Kubernetes simulator image"
+    "$ENGINE" build ${FMT:-} -t "$K8S_SIM_IMAGE" -f k8s-sim/Containerfile k8s-sim
+  fi
+  if [ "$what" = all ] || [ "$what" = app ]; then
+    echo "==> Building app image"
+    "$ENGINE" build ${FMT:-} -t "$APP_IMAGE" -f app/Containerfile .
+  fi
+  if [ "$what" = all ] || [ "$what" = aws ]; then
+    echo "==> Pulling AWS simulator image"
+    "$ENGINE" pull -q "$AWS_MOCK_IMAGE" >/dev/null
+  fi
 }
 
 up() {
@@ -91,7 +103,7 @@ down() {
 
 case "${1:-up}" in
   up) up ;;
-  build) build ;;
+  build) build "${2:-all}" ;;
   down) down ;;
   logs) "$ENGINE" logs -f pit-app ;;
   test)
@@ -100,5 +112,5 @@ case "${1:-up}" in
     ;;
   scan) ./scripts/scan.sh ;;
   sbom) ./scripts/sbom.sh ;;
-  *) echo "usage: $0 {up|down|logs|build|test|scan|sbom}" >&2; exit 2 ;;
+  *) echo "usage: $0 {up|down|logs|build [sandbox|k8s|app|aws]|test|scan|sbom}" >&2; exit 2 ;;
 esac
