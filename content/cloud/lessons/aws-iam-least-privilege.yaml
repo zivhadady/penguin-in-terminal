@@ -1,0 +1,84 @@
+id: aws-iam-least-privilege
+title: IAM and least privilege
+summary: Create a user for an app and give it only the permissions it needs.
+minutes: 15
+environment: aws
+concepts: [IAM users, policies, JSON policy documents, least privilege]
+setup: |
+  aws s3 mb s3://penguin-notes >/dev/null 2>&1 || true
+intro: |
+  **IAM** (Identity and Access Management) decides *who* can do *what* to *which*
+  resources in AWS. Everything is denied by default; **policies** grant permissions.
+
+  A policy is a JSON document:
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [{
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::penguin-notes/*"
+    }]
+  }
+  ```
+  The golden rule is **least privilege**: grant only what's needed - never `"Action": "*"`.
+
+  ![Who can do what to which resource](diagram:aws-iam)
+
+  Scenario: a deployment bot must *read* files from the `penguin-notes` bucket. Nothing else.
+steps:
+  - title: Create the bot's user
+    body: |
+      ```
+      aws iam create-user --user-name deploy-bot
+      ```
+      In production, workloads running *inside* AWS should use **IAM roles** instead of
+      users, so there are no long-lived keys to leak. Users are fine for learning.
+    check:
+      script: |
+        aws iam get-user --user-name deploy-bot >/dev/null 2>&1 || { echo "User deploy-bot doesn't exist yet."; exit 1; }
+
+  - title: Write a least-privilege policy
+    body: |
+      Save the policy shown above to `read-notes.json` (e.g. with `nano read-notes.json`),
+      then create it in IAM with the name `ReadPenguinNotes`:
+      ```
+      aws iam create-policy --policy-name ReadPenguinNotes \
+        --policy-document file://read-notes.json
+      ```
+      Note the **ARN** (Amazon Resource Name) in the output - you'll need it next.
+    hint: |
+      ```
+      cat > read-notes.json <<'JSON'
+      {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::penguin-notes/*"}]}
+      JSON
+      ```
+    check:
+      script: |
+        arn=$(aws iam list-policies --scope Local --query "Policies[?PolicyName=='ReadPenguinNotes'].Arn" --output text 2>/dev/null)
+        [ -n "$arn" ] && [ "$arn" != "None" ] || { echo "Policy ReadPenguinNotes not found."; exit 1; }
+        v=$(aws iam get-policy --policy-arn "$arn" --query Policy.DefaultVersionId --output text)
+        doc=$(aws iam get-policy-version --policy-arn "$arn" --version-id "$v" --query PolicyVersion.Document --output json)
+        echo "$doc" | jq -e '[.Statement] | flatten | map(.Action) | flatten | any(. == "*" or . == "s3:*")' >/dev/null \
+          && { echo "That policy is too broad - allow only s3:GetObject."; exit 1; }
+        echo "$doc" | jq -e '[.Statement] | flatten | map(.Action) | flatten | any(. == "s3:GetObject")' >/dev/null \
+          || { echo "The policy should allow s3:GetObject."; exit 1; }
+        echo "$doc" | jq -e '[.Statement] | flatten | map(.Resource) | flatten | all(. == "arn:aws:s3:::penguin-notes/*")' >/dev/null \
+          || { echo "Resource should be exactly arn:aws:s3:::penguin-notes/*"; exit 1; }
+
+  - title: Attach the policy
+    body: |
+      Attach the policy to the user:
+      ```
+      aws iam attach-user-policy --user-name deploy-bot --policy-arn <the ARN>
+      ```
+      Verify with `aws iam list-attached-user-policies --user-name deploy-bot`.
+    hint: |
+      `aws iam attach-user-policy --user-name deploy-bot --policy-arn arn:aws:iam::123456789012:policy/ReadPenguinNotes`
+    check:
+      script: |
+        aws iam list-attached-user-policies --user-name deploy-bot --query 'AttachedPolicies[].PolicyName' --output text 2>/dev/null \
+          | grep -qw ReadPenguinNotes || { echo "ReadPenguinNotes isn't attached to deploy-bot yet."; exit 1; }
+wrapup: |
+  Tools like **IAM Access Analyzer** can generate least-privilege policies from what an
+  application actually used. Review permissions regularly - they tend to grow over time.

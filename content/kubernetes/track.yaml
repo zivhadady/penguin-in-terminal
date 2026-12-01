@@ -1,0 +1,10 @@
+id: kubernetes
+title: Kubernetes
+tagline: Run containers at scale
+color: "#8b5cf6"
+order: 4
+status: coming-soon
+description: |
+  Deploy, scale and debug applications on a real Kubernetes cluster. Each learner will
+  get their own isolated namespace with `kubectl` access. **Coming in the next release.**
+lessons: []

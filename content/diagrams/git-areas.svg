@@ -1,0 +1,19 @@
+<svg class="dg" viewBox="0 0 640 200" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="areas-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <rect class="box" x="10" y="40" width="170" height="70" rx="10"/>
+  <text class="t" x="95" y="70" text-anchor="middle" font-weight="600">Working directory</text>
+  <text class="s" x="95" y="92" text-anchor="middle">files you edit</text>
+  <rect class="box" x="235" y="40" width="170" height="70" rx="10"/>
+  <text class="t" x="320" y="70" text-anchor="middle" font-weight="600">Staging area</text>
+  <text class="s" x="320" y="92" text-anchor="middle">the next snapshot</text>
+  <rect class="hl" x="460" y="40" width="170" height="70" rx="10"/>
+  <text class="t" x="545" y="70" text-anchor="middle" font-weight="600">Repository</text>
+  <text class="s" x="545" y="92" text-anchor="middle">history of commits (.git)</text>
+  <g class="ln ok-s" marker-end="url(#areas-ah)"><path d="M182 62 H231"/><path d="M407 62 H456"/></g>
+  <text class="t mono ok" x="207" y="30" text-anchor="middle" font-size="13">git add</text>
+  <text class="t mono ok" x="432" y="30" text-anchor="middle" font-size="13">git commit</text>
+  <g class="ln" marker-end="url(#areas-ah)"><path d="M235 98 H184"/><path d="M545 112 C545 165, 95 165, 95 114"/></g>
+  <text class="s mono" x="208" y="128" text-anchor="middle">restore --staged</text>
+  <text class="s mono" x="320" y="160" text-anchor="middle">git restore &lt;file&gt;  (throw away edits)</text>
+  <text class="s" x="320" y="192" text-anchor="middle">git status shows which area every changed file is in</text>
+</svg>

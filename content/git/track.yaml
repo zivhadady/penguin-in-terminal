@@ -1,0 +1,16 @@
+id: git
+title: Git
+tagline: Version control like a pro
+color: "#f97316"
+order: 2
+description: |
+  Git records every change to your code so you can experiment safely, undo mistakes and
+  collaborate. Learn commits, configuration, branches, merging, rebasing and how to
+  recover when things go wrong, with a live timeline of your repository as you work.
+lessons:
+  - git-first-repo
+  - git-config
+  - git-branching
+  - git-undo
+  - git-conflicts
+  - git-rebase

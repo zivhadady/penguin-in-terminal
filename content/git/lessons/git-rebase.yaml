@@ -1,0 +1,83 @@
+id: git-rebase
+title: Rebasing for a clean history
+summary: Move a branch onto the latest main, squash a fix-up commit and fast-forward.
+minutes: 15
+concepts: [git rebase, git rebase -i, fixup, fast-forward merge]
+visual: { type: git, repo: ~/shop }
+setup: |
+  rm -rf ~/shop && mkdir ~/shop && cd ~/shop
+  git init -q -b main
+  git config --global user.email >/dev/null || { git config user.name "Learner"; git config user.email "learner@penguin.local"; }
+  g() { git -c user.name="Pat Penguin" -c user.email="pat@example.com" "$@"; }
+  printf 'apple 1.00\npear 1.20\n' > prices.txt && git add . && g commit -qm "Create shop"
+  git switch -qc feature/cart
+  printf 'cart: add, remvoe, checkout\n' > cart.txt && git add . && g commit -qm "Add cart"
+  sed -i 's/remvoe/remove/' cart.txt && g commit -qam "fix typo"
+  git switch -q main
+  printf 'apple 1.10\npear 1.25\n' > prices.txt && g commit -qam "Update prices"
+intro: |
+  While you built a shopping cart on `feature/cart`, someone updated prices on `main`.
+  Your branch is now **behind**. Instead of merging, you can **rebase**: replay your
+  commits on top of the latest `main`, as if you'd started from there.
+
+  ![Rebasing a feature branch onto main](diagram:git-rebase)
+
+  The **live timeline** under the terminal shows your repository's commits and branches.
+  Watch it change as you work. Start with `cd ~/shop`.
+steps:
+  - title: Rebase your branch onto main
+    body: |
+      ```
+      git switch feature/cart
+      git rebase main
+      ```
+      Watch the timeline: your two commits move to sit on top of *Update prices*, and they
+      get **new commit ids**, because a rebase creates new commits.
+    hint: If something goes wrong mid-rebase, `git rebase --abort` returns everything to how it was.
+    check:
+      script: |
+        cd ~/shop || exit 1
+        [ "$(git merge-base main feature/cart)" = "$(git rev-parse main)" ] || { echo "feature/cart is not on top of main yet. Run git rebase main from feature/cart."; exit 1; }
+        [ -z "$(git rev-list --merges main..feature/cart)" ] || { echo "That's a merge, not a rebase. Reset the sandbox to try again."; exit 1; }
+
+  - title: Squash the typo fix
+    body: |
+      *"fix typo"* doesn't deserve its own commit. An **interactive rebase** lets you
+      rewrite your branch's commits before sharing them:
+      ```
+      git rebase -i main
+      ```
+      An editor opens with one line per commit. Change `pick` to `fixup` on the
+      **fix typo** line (fixup = melt into the commit above, discarding its message).
+      Save with **Ctrl+O** and Enter, then exit with **Ctrl+X**.
+
+      Other options in that list: `reword` (edit message), `drop` (delete commit), and
+      reordering lines reorders commits.
+    hint: |
+      Without an editor: `GIT_SEQUENCE_EDITOR="sed -i '2s/^pick/fixup/'" git rebase -i main`
+    check:
+      script: |
+        cd ~/shop || exit 1
+        n=$(git rev-list --count main..feature/cart)
+        [ "$n" -eq 1 ] || { echo "feature/cart has $n commits on top of main - squash them into one."; exit 1; }
+        [ "$(git log -1 --format=%s feature/cart)" = "Add cart" ] || { echo "Keep the message 'Add cart' (use fixup, not squash or reword)."; exit 1; }
+        git show feature/cart:cart.txt | grep -q remove || { echo "The typo fix got lost - cart.txt should say 'remove'."; exit 1; }
+
+  - title: Fast-forward main
+    body: |
+      Because your branch now sits directly on top of `main`, merging it needs no merge
+      commit. Git just moves the `main` label forward (a **fast-forward**):
+      ```
+      git switch main
+      git merge --ff-only feature/cart
+      ```
+      `--ff-only` refuses to create a merge commit, which is a handy safety net.
+    check:
+      script: |
+        cd ~/shop || exit 1
+        [ "$(git rev-parse main)" = "$(git rev-parse feature/cart)" ] || { echo "main doesn't point at your cart commit yet."; exit 1; }
+        [ -z "$(git rev-list --merges main)" ] || { echo "main contains a merge commit - this should be a fast-forward."; exit 1; }
+wrapup: |
+  You've produced a perfectly linear history. Remember the golden rule: **only rebase
+  commits that haven't been pushed and shared yet.** Rewriting shared history forces your
+  teammates to untangle their copies.

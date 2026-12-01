@@ -1,0 +1,242 @@
+# Glossary for the "Explain" button on command blocks.
+# The explainer splits a command into pieces and looks each one up here.
+#
+# commands.<name>.summary        what the program does
+# commands.<name>.flags          options; use {desc, value: true} when the flag takes a value
+# commands.<name>.subcommands    nested commands (git commit, aws s3 cp, ...), same shape
+# commands.<name>.args           optional list describing positional arguments in order
+
+operators:
+  "|": "Pipe: the output of the command on the left becomes the input of the command on the right."
+  ">": "Redirect output into a file, replacing what was in it (the file is created if needed)."
+  ">>": "Redirect output to the end of a file, keeping what's already there."
+  "<": "Feed a file in as the command's input."
+  "2>": "Redirect error messages (stream 2, stderr) into a file."
+  "2>&1": "Send error messages to the same place as normal output."
+  "&&": "Run the next command only if the previous one succeeded."
+  "||": "Run the next command only if the previous one failed."
+  ";": "Run the next command afterwards, whatever happened."
+
+special:
+  "/dev/null": "A black hole: anything written here is thrown away."
+  "~": "Your home directory (/home/learner)."
+  ".": "The current directory."
+  "..": "The parent directory (one level up)."
+
+commands:
+  pwd: { summary: "Print the full path of the directory you're in." }
+  cd:
+    summary: "Change the current directory. With no argument, go home."
+    args: ["directory to move into"]
+  ls:
+    summary: "List the contents of a directory."
+    flags:
+      -l: "Long format: permissions, owner, size and date."
+      -a: "Show all entries, including hidden ones starting with a dot."
+      -A: "Like -a but without the . and .. entries."
+      -h: "Human-readable sizes (K, M, G)."
+      -F: "Add a marker to show the type: / for directories, * for executables."
+  mkdir:
+    summary: "Make a new directory."
+    flags: { -p: "Create parent directories as needed and don't complain if it exists." }
+    args: ["name of the directory to create"]
+  touch: { summary: "Create an empty file, or update the timestamp of an existing one.", args: ["file"] }
+  echo: { summary: "Print text to the output.", args: ["text to print"] }
+  printf: { summary: "Print formatted text. Unlike echo, \\n inside the text becomes a new line." }
+  cat: { summary: "Print the contents of files (short for concatenate).", args: ["file to print"] }
+  less: { summary: "View a file one screen at a time. Arrows to scroll, / to search, q to quit." }
+  head:
+    summary: "Show the first lines of a file (10 by default)."
+    flags: { -n: { desc: "How many lines to show.", value: true }, "-1": "Only the first line." }
+  tail:
+    summary: "Show the last lines of a file."
+    flags: { -n: { desc: "How many lines to show.", value: true }, -f: "Keep following the file as it grows." }
+  cp:
+    summary: "Copy files or directories."
+    flags: { -r: "Copy directories recursively (with everything inside)." }
+    args: ["source", "destination"]
+  mv:
+    summary: "Move or rename files and directories."
+    args: ["source", "destination"]
+  rm:
+    summary: "Remove files. There is no recycle bin - be careful."
+    flags: { -r: "Remove directories and their contents.", -f: "Force: don't ask, don't complain." }
+  tree: { summary: "Draw a directory and its contents as a tree." }
+  wc:
+    summary: "Count lines, words and bytes (word count)."
+    flags: { -l: "Count lines only.", -w: "Count words only.", -c: "Count bytes only." }
+  grep:
+    summary: "Search for lines that match a pattern."
+    flags:
+      -o: "Print only the matching part, not the whole line."
+      -i: "Ignore upper/lower case."
+      -v: "Invert: show lines that do NOT match."
+      -c: "Print the number of matching lines instead."
+      -q: "Quiet: print nothing, just report success or failure."
+      -x: "Match whole lines only."
+      -r: "Search all files in a directory, recursively."
+      -n: "Show line numbers."
+    args: ["pattern to search for", "file to search"]
+  sort:
+    summary: "Sort lines alphabetically."
+    flags: { -r: "Reverse the order.", -n: "Sort numerically (so 10 comes after 9).", -u: "Remove duplicates." }
+  uniq:
+    summary: "Collapse repeated adjacent lines into one. Usually used after sort."
+    flags: { -c: "Prefix each line with how many times it appeared." }
+  chmod:
+    summary: "Change a file's permissions (change mode)."
+    args: ["permissions: numbers like 600, or symbols like u+x", "file"]
+  stat: { summary: "Show detailed information about a file." }
+  nano: { summary: "A simple terminal text editor. Ctrl+O saves, Ctrl+X exits." }
+  vim: { summary: "A powerful modal text editor. Press i to type, Esc then :wq to save and quit." }
+  man: { summary: "Show the manual page for a command. Press q to quit." }
+  whoami: { summary: "Print your username." }
+  diff: { summary: "Show the differences between two files." }
+
+  git:
+    summary: "Git, the version control system."
+    flags:
+      -C: { desc: "Run as if Git was started in this directory.", value: true }
+      -c: { desc: "Set a configuration value just for this one command.", value: true }
+    subcommands:
+      init:
+        summary: "Create a new, empty repository (adds a hidden .git folder)."
+        flags: { -b: { desc: "Name of the first branch.", value: true } }
+      status: { summary: "Show which files are changed, staged or untracked." }
+      add:
+        summary: "Stage changes: put them in the staging area for the next commit."
+        flags: { -A: "Stage all changes, including deletions.", -p: "Choose pieces of changes interactively." }
+        args: ["file(s) to stage"]
+      commit:
+        summary: "Save the staged changes as a new snapshot in history."
+        flags:
+          -m: { desc: "The commit message.", value: true }
+          -a: "Automatically stage changes to files Git already tracks."
+          -am: { desc: "-a and -m combined: stage tracked changes and use this message.", value: true }
+          --amend: "Replace the last commit instead of adding a new one."
+          --no-edit: "Use the default message without opening an editor."
+      log:
+        summary: "Show the commit history."
+        flags:
+          --oneline: "One short line per commit."
+          --graph: "Draw the branch structure as ASCII art."
+          --all: "Include all branches, not just the current one."
+          --decorate: "Show branch and tag names next to commits."
+          -n: { desc: "Limit to this many commits.", value: true }
+      diff:
+        summary: "Show changes that are not staged yet (or between two commits/branches)."
+        flags: { --staged: "Show changes that are staged.", --cached: "Same as --staged." }
+      show: { summary: "Show a commit and the changes it made." }
+      switch:
+        summary: "Switch to another branch."
+        flags: { -c: { desc: "Create the branch first, then switch to it.", value: true } }
+        args: ["branch to switch to"]
+      checkout: { summary: "Older command to switch branches or restore files. Prefer git switch / git restore." }
+      branch:
+        summary: "List, create or delete branches."
+        flags:
+          -d: { desc: "Delete a branch (only if it's merged).", value: true }
+          -D: { desc: "Force-delete a branch, even if unmerged.", value: true }
+          --show-current: "Print the current branch name."
+      merge:
+        summary: "Join another branch's history into the current branch."
+        flags:
+          --abort: "Give up on a conflicted merge and go back to how things were."
+          --ff-only: "Only allow a fast-forward (no merge commit)."
+          --no-ff: "Always create a merge commit."
+          --no-edit: "Accept the default merge message."
+        args: ["branch to merge in"]
+      rebase:
+        summary: "Replay your branch's commits on top of another branch."
+        flags:
+          -i: "Interactive: edit, squash, reorder or drop commits in an editor."
+          --abort: "Cancel the rebase and go back to how things were."
+          --continue: "Carry on after fixing a conflict."
+        args: ["branch to rebase onto"]
+      restore:
+        summary: "Restore files: throw away changes, or unstage them."
+        flags: { --staged: "Unstage: take the file out of the staging area but keep your edits." }
+        args: ["file to restore"]
+      revert:
+        summary: "Create a new commit that undoes the changes of an earlier commit."
+        flags: { --no-edit: "Use the default message without opening an editor." }
+        args: ["commit to undo"]
+      reset: { summary: "Move the current branch to another commit. Rewrites history - only for unshared commits." }
+      reflog: { summary: "A log of everywhere HEAD has been. Your safety net for 'lost' commits." }
+      config:
+        summary: "Read or change Git settings."
+        flags:
+          --global: "Apply to you in every repository (~/.gitconfig)."
+          --local: "Apply to this repository only (.git/config). The default."
+          --system: "Apply to every user on this machine."
+          --list: "Show all settings."
+          --show-origin: "Show which file each setting comes from."
+        args: ["setting name, e.g. user.name", "new value"]
+
+  aws:
+    summary: "The AWS command-line interface. Format: aws <service> <action> [options]."
+    flags:
+      --output: { desc: "Output format: json, table or text.", value: true }
+      --query: { desc: "A JMESPath expression to pick fields from the response.", value: true }
+      --region: { desc: "Which AWS region to talk to.", value: true }
+    subcommands:
+      sts:
+        summary: "Security Token Service: who am I, temporary credentials."
+        subcommands:
+          get-caller-identity: { summary: "Show which account and identity your credentials belong to." }
+      s3:
+        summary: "High-level S3 commands that feel like file commands."
+        subcommands:
+          mb: { summary: "Make a bucket.", args: ["s3://bucket-name"] }
+          ls:
+            summary: "List buckets, or objects in a bucket."
+            flags: { --recursive: "Include everything under every 'folder'." }
+          cp: { summary: "Copy files to, from or between buckets.", args: ["source", "destination"] }
+          rm: { summary: "Delete objects." }
+      s3api:
+        summary: "Low-level S3 commands: one per S3 API operation."
+        flags:
+          --bucket: { desc: "Name of the bucket.", value: true }
+          --key: { desc: "Object key (its full name, e.g. docs/hello.txt).", value: true }
+          --versioning-configuration: { desc: "Versioning settings, e.g. Status=Enabled.", value: true }
+          --public-access-block-configuration: { desc: "Which public-access protections to switch on.", value: true }
+        subcommands:
+          head-bucket: { summary: "Check that a bucket exists and you can access it." }
+          head-object: { summary: "Get an object's metadata without downloading it." }
+          put-bucket-versioning: { summary: "Turn versioning on or off for a bucket." }
+          get-bucket-versioning: { summary: "Show whether versioning is on." }
+          list-object-versions: { summary: "List every version of every object." }
+          put-public-access-block: { summary: "Block public access to a bucket." }
+          get-public-access-block: { summary: "Show a bucket's public-access settings." }
+      iam:
+        summary: "Identity and Access Management: users, roles and permissions."
+        flags:
+          --user-name: { desc: "Name of the IAM user.", value: true }
+          --policy-name: { desc: "Name of the policy.", value: true }
+          --policy-document: { desc: "The policy JSON; file://name reads it from a file.", value: true }
+          --policy-arn: { desc: "The policy's Amazon Resource Name (unique id).", value: true }
+          --scope: { desc: "Local = only policies you created, not AWS-managed ones.", value: true }
+        subcommands:
+          create-user: { summary: "Create a new IAM user." }
+          get-user: { summary: "Show details of a user." }
+          create-policy: { summary: "Create a managed policy from a JSON document." }
+          list-policies: { summary: "List policies." }
+          attach-user-policy: { summary: "Grant a policy's permissions to a user." }
+          list-attached-user-policies: { summary: "Show which policies a user has." }
+      ec2:
+        summary: "Elastic Compute Cloud: virtual servers and networking."
+        flags:
+          --filters: { desc: "Only return items matching Name=...,Values=...", value: true }
+          --group-name: { desc: "Name of the security group.", value: true }
+          --group-id: { desc: "Id of the security group (sg-...).", value: true }
+          --description: { desc: "Human-readable description.", value: true }
+          --vpc-id: { desc: "Which VPC (private network) it belongs to.", value: true }
+          --protocol: { desc: "Network protocol: tcp, udp or icmp.", value: true }
+          --port: { desc: "Port number, e.g. 443 for HTTPS, 22 for SSH.", value: true }
+          --cidr: { desc: "Which addresses: 0.0.0.0/0 means the whole internet.", value: true }
+        subcommands:
+          describe-vpcs: { summary: "List VPCs (virtual private networks)." }
+          describe-security-groups: { summary: "List security groups and their rules." }
+          create-security-group: { summary: "Create a new firewall (deny-all by default)." }
+          authorize-security-group-ingress: { summary: "Add a rule allowing inbound traffic." }
+          revoke-security-group-ingress: { summary: "Remove an inbound rule." }

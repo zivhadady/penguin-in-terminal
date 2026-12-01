@@ -1,0 +1,83 @@
+id: git-undo
+title: Undoing mistakes
+summary: Discard changes, unstage files and safely revert a bad commit.
+minutes: 12
+concepts: [git restore, git restore --staged, git revert]
+visual: { type: git, repo: ~/recipes }
+setup: |
+  rm -rf ~/recipes && mkdir ~/recipes && cd ~/recipes
+  git init -q -b main
+  # Learners who haven't set an identity yet (or reset their sandbox) can still commit here.
+  git config --global user.email >/dev/null || { git config user.name "Learner"; git config user.email "learner@penguin.local"; }
+  g() { git -c user.name="Pat Penguin" -c user.email="pat@example.com" "$@"; }
+  printf '# Pancakes\n\n- 2 eggs\n- 200g flour\n- 300ml milk\n' > pancakes.md
+  git add . && g commit -qm "Add pancake recipe"
+  printf '# Pizza\n\n- pineapple\n- ketchup\n- marshmallows\n' > pizza.md
+  git add . && g commit -qm "Add terrible recipe"
+  printf '# Soup\n\n- water\n' > soup.md
+  git add . && g commit -qm "Add soup recipe"
+  printf '# Pancakes\n\n- 0 eggs\n- sand\n' > pancakes.md
+  echo "half-finished idea" > draft.md && git add draft.md
+intro: |
+  Everyone makes mistakes - Git makes them recoverable. In `~/recipes` someone has been busy:
+
+  - `pancakes.md` has been **ruined** but not committed yet
+  - `draft.md` has been **staged** by accident
+  - a commit called *"Add terrible recipe"* is in the history
+
+  Start with `cd ~/recipes`, `git status` and `git log --oneline`.
+steps:
+  - title: Discard uncommitted changes
+    body: |
+      See what happened to the pancakes with `git diff pancakes.md`. Throw those changes
+      away and bring back the last committed version:
+
+      ```
+      git restore pancakes.md
+      ```
+      ⚠️ This permanently discards uncommitted edits - Git can't get them back.
+    check:
+      script: |
+        cd ~/recipes || exit 1
+        git diff --quiet -- pancakes.md || { echo "pancakes.md still has uncommitted changes."; exit 1; }
+        grep -q "2 eggs" pancakes.md || { echo "pancakes.md doesn't look like the original."; exit 1; }
+
+  - title: Unstage a file
+    body: |
+      `draft.md` was staged but isn't ready. **Unstage** it without deleting it:
+
+      ```
+      git restore --staged draft.md
+      ```
+      `git status` will now show it as untracked - still on disk, just not in the next commit.
+    check:
+      script: |
+        cd ~/recipes || exit 1
+        test -f draft.md || { echo "draft.md was deleted - unstage it instead (reset the sandbox to try again)."; exit 1; }
+        ! git diff --cached --name-only | grep -qx draft.md || { echo "draft.md is still staged."; exit 1; }
+
+  - title: Revert a bad commit
+    body: |
+      The *"Add terrible recipe"* commit must go. Since commits may already be shared
+      with teammates, we don't rewrite history - we add a **new commit that undoes it**:
+
+      ![git revert adds a new commit](diagram:git-revert)
+
+
+      ```
+      git log --oneline            # find the commit's id
+      git revert <commit-id>       # Git opens an editor: save and exit
+      ```
+      (In nano press **Ctrl+O**, Enter, **Ctrl+X**. Or add `--no-edit` to skip the editor.)
+    hint: |
+      `git revert --no-edit $(git log --format=%h --grep="terrible recipe" | tail -1)`
+    check:
+      script: |
+        cd ~/recipes || exit 1
+        git log --format=%s | grep -qx "Add terrible recipe" || { echo "The original commit is gone from history - use revert, not reset."; exit 1; }
+        git log --format=%s | grep -q '^Revert "Add terrible recipe"' || { echo "No revert commit found yet."; exit 1; }
+        test ! -e pizza.md || { echo "pizza.md is still there."; exit 1; }
+        test -f soup.md || { echo "soup.md should not be affected by the revert."; exit 1; }
+wrapup: |
+  Rule of thumb: **`git revert`** for commits others may have; `git reset` only for
+  local commits you haven't pushed. And `git reflog` can rescue almost anything committed.

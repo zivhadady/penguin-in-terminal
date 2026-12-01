@@ -1,0 +1,15 @@
+<svg class="dg" viewBox="0 0 640 170" xmlns="http://www.w3.org/2000/svg">
+  <path class="lane-main" d="M60 60 H560"/>
+  <path class="lane-feat" d="M200 60 C240 60, 240 120, 280 120 H420 C460 120, 460 60, 500 60"/>
+  <g class="cm-main"><circle cx="60" cy="60" r="11"/><circle cx="200" cy="60" r="11"/><circle cx="500" cy="60" r="13"/></g>
+  <g class="cm-feat"><circle cx="300" cy="120" r="11"/><circle cx="400" cy="120" r="11"/></g>
+  <g class="s" text-anchor="middle">
+    <text x="60" y="90">Create home page</text><text x="200" y="90">Add styles</text>
+    <text x="350" y="150">Add footer (only on the branch)</text>
+    <text x="500" y="35">merge commit</text>
+  </g>
+  <rect class="tag-main" x="520" y="78" width="54" height="22" rx="5"/><text class="tag-t" x="547" y="93" text-anchor="middle">main</text>
+  <rect class="tag-feat" x="420" y="128" width="112" height="22" rx="5"/><text class="tag-t" x="476" y="143" text-anchor="middle">feature/footer</text>
+  <text class="t mono" x="250" y="28" font-size="13">git switch -c feature/footer</text>
+  <text class="t mono" x="420" y="16" font-size="13">git merge feature/footer</text>
+</svg>

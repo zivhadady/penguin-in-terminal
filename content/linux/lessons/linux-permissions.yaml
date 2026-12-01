@@ -1,0 +1,89 @@
+id: linux-permissions
+title: Permissions and scripts
+summary: Understand rwx permissions, protect secrets and run your first script.
+minutes: 12
+concepts: [ls -l, chmod, shebang, scripts]
+visual: { type: tree, path: ~/perms }
+setup: |
+  mkdir -p ~/perms
+  printf 'DB_PASSWORD=hunter2\n' > ~/perms/secret.env
+  chmod 644 ~/perms/secret.env
+  printf '#!/bin/bash\necho "Hello from my first script, $(whoami)!"\n' > ~/perms/hello.sh
+  chmod 644 ~/perms/hello.sh
+intro: |
+  Every file has an **owner**, a **group**, and permissions for three audiences:
+  **u**ser (owner), **g**roup and **o**thers. Each audience can have
+  **r**ead, **w**rite and e**x**ecute rights.
+
+  ```
+  $ ls -l ~/perms
+  -rw-r--r-- 1 learner learner 20 ... secret.env
+   └┬┘└┬┘└┬┘
+    u  g  o
+  ```
+
+  Permissions are often written as numbers: r=4, w=2, x=1, added up per audience.
+  So `rw-r--r--` is **644** and `rwx------` is **700**.
+
+  ![Reading a permission string](diagram:linux-perms)
+
+  The live view under the terminal shows each file's mode as you change it.
+steps:
+  - title: Lock down the secret
+    body: |
+      `~/perms/secret.env` holds a password but is readable by **everyone** (`644`).
+      Change it so only **you** can read and write it - group and others get nothing.
+
+      This is exactly what tools like SSH demand for private keys.
+    hint: |
+      `chmod 600 ~/perms/secret.env` (or `chmod go-rwx ~/perms/secret.env`)
+    solution: chmod 600 ~/perms/secret.env
+    check:
+      script: |
+        mode=$(stat -c %a ~/perms/secret.env 2>/dev/null) || { echo "secret.env is missing - reset the sandbox to restore it."; exit 1; }
+        [ "$mode" = "600" ] || { echo "secret.env has mode $mode. Only the owner should be able to read/write (600)."; exit 1; }
+
+  - title: Make the script executable
+    body: |
+      `~/perms/hello.sh` is a shell script. Look inside with `cat`. The first line,
+      `#!/bin/bash`, is the **shebang** - it tells Linux which program runs the file.
+
+      Try running it with `~/perms/hello.sh`. You'll get *Permission denied*: it isn't
+      executable yet. Add the execute permission for the owner and run it again.
+    hint: |
+      `chmod u+x ~/perms/hello.sh` then `~/perms/hello.sh`
+    solution: chmod u+x ~/perms/hello.sh && ~/perms/hello.sh
+    check:
+      script: |
+        test -x ~/perms/hello.sh || { echo "hello.sh is not executable yet."; exit 1; }
+
+  - title: Write your own script
+    body: |
+      Create `~/perms/count.sh` that prints the **number of files** in the directory you
+      pass as its first argument (`$1`). Make it executable.
+
+      ```
+      $ ~/perms/count.sh /etc/skel
+      3
+      ```
+      Hint: `ls -A "$1" | wc -l` counts entries including hidden ones.
+      Use `nano ~/perms/count.sh` to edit (save with **Ctrl+O**, exit with **Ctrl+X**).
+    hint: |
+      ```
+      cat > ~/perms/count.sh <<'SH'
+      #!/bin/bash
+      ls -A "$1" | wc -l
+      SH
+      chmod +x ~/perms/count.sh
+      ```
+    check:
+      script: |
+        s=~/perms/count.sh
+        test -f "$s" || { echo "Create ~/perms/count.sh"; exit 1; }
+        test -x "$s" || { echo "count.sh exists but isn't executable."; exit 1; }
+        d=$(mktemp -d); touch "$d/a" "$d/b" "$d/.c"
+        out=$("$s" "$d" 2>&1 | tr -d '[:space:]'); rm -rf "$d"
+        [ "$out" = "3" ] || { echo "For a directory with 3 entries (one hidden) your script printed '$out'."; exit 1; }
+wrapup: |
+  Least privilege - giving files and people only the access they need - is the
+  foundation of security on Linux *and* in the cloud. You'll see it again in the AWS track.

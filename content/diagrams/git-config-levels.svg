@@ -1,0 +1,9 @@
+<svg class="dg" viewBox="0 0 640 190" xmlns="http://www.w3.org/2000/svg">
+  <rect class="box" x="10" y="10" width="620" height="170" rx="12"/>
+  <text class="t" x="26" y="36" font-weight="600">system</text><text class="s mono" x="100" y="36">/etc/gitconfig  ·  every user on the machine</text>
+  <rect class="box" x="40" y="52" width="560" height="118" rx="10"/>
+  <text class="t" x="56" y="78" font-weight="600">global</text><text class="s mono" x="124" y="78">~/.gitconfig  ·  you, in every repository  (--global)</text>
+  <rect class="hl" x="70" y="94" width="500" height="64" rx="8"/>
+  <text class="t" x="86" y="120" font-weight="600">local</text><text class="s mono" x="140" y="120">.git/config  ·  this repository only  (default)</text>
+  <text class="s acc" x="86" y="144">most specific wins: local overrides global overrides system</text>
+</svg>

@@ -1,0 +1,13 @@
+id: cloud
+title: AWS Cloud
+tagline: Build on AWS without a bill
+color: "#3b82f6"
+order: 3
+description: |
+  Use the real AWS CLI against a private, simulated AWS account that exists only inside
+  your sandbox. Create storage buckets, manage identities and lock down networks - with
+  zero risk of surprise charges.
+lessons:
+  - aws-s3-basics
+  - aws-iam-least-privilege
+  - aws-security-groups

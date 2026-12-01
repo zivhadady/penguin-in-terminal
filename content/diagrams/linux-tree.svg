@@ -1,0 +1,24 @@
+<svg class="dg" viewBox="0 0 640 250" xmlns="http://www.w3.org/2000/svg">
+  <g class="ln">
+    <path d="M70 34 H95 M95 34 V234 M95 74 H120 M95 114 H120 M95 234 H120"/>
+    <path d="M210 114 H240"/>
+    <path d="M340 114 H365"/>
+    <path d="M460 114 H475 M475 84 V164 M475 84 H495 M475 164 H495"/>
+  </g>
+  <rect class="box" x="10" y="20" width="60" height="28" rx="6"/><text class="t mono" x="40" y="39" text-anchor="middle">/</text>
+  <rect class="box" x="120" y="20" width="90" height="28" rx="6"/><text class="t mono" x="165" y="39" text-anchor="middle">bin/</text>
+  <path class="ln" d="M95 34 H120"/>
+  <text class="s" x="220" y="39">programs like ls, cp</text>
+  <rect class="box" x="120" y="60" width="90" height="28" rx="6"/><text class="t mono" x="165" y="79" text-anchor="middle">etc/</text>
+  <text class="s" x="220" y="79">system configuration</text>
+  <rect class="box" x="120" y="100" width="90" height="28" rx="6"/><text class="t mono" x="165" y="119" text-anchor="middle">home/</text>
+  <rect class="hl" x="240" y="100" width="100" height="28" rx="6"/><text class="t mono" x="290" y="119" text-anchor="middle">learner/</text>
+  <text class="s acc" x="290" y="148" text-anchor="middle">~ (your home)</text>
+  <rect class="box" x="365" y="100" width="95" height="28" rx="6"/><text class="t mono" x="412" y="119" text-anchor="middle">playground/</text>
+  <rect class="box" x="495" y="70" width="110" height="28" rx="6"/><text class="t mono" x="550" y="89" text-anchor="middle">notes.txt</text>
+  <rect class="box" x="495" y="150" width="110" height="28" rx="6"/><text class="t mono" x="550" y="169" text-anchor="middle">archive/</text>
+  <text class="s mono" x="550" y="196" text-anchor="middle">└ notes.bak</text>
+  <rect class="box" x="120" y="220" width="90" height="28" rx="6"/><text class="t mono" x="165" y="239" text-anchor="middle">tmp/</text>
+  <text class="s" x="220" y="239">temporary files</text>
+  <text class="s" x="10" y="80">root of</text><text class="s" x="10" y="96">everything</text>
+</svg>

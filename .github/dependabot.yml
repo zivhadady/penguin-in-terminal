@@ -1,0 +1,23 @@
+# Keeps dependencies, base images and pinned actions up to date. Each update arrives as a
+# pull request and goes through CI, security scans, dependency review and code review.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /app
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    cooldown: { default-days: 7 } # let new releases settle before adopting them
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories: [/app, /sandbox]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ["*"]

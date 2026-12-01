@@ -1,0 +1,75 @@
+id: git-conflicts
+title: Resolving merge conflicts
+summary: Handle the moment two branches change the same line.
+minutes: 12
+concepts: [merge conflicts, conflict markers, git merge --abort]
+visual: { type: git, repo: ~/team }
+setup: |
+  rm -rf ~/team && mkdir ~/team && cd ~/team
+  git init -q -b main
+  # Learners who haven't set an identity yet (or reset their sandbox) can still commit here.
+  git config --global user.email >/dev/null || { git config user.name "Learner"; git config user.email "learner@penguin.local"; }
+  g() { git -c user.name="Pat Penguin" -c user.email="pat@example.com" "$@"; }
+  printf 'app_name=penguin\ngreeting=Hello\nport=8080\n' > config.txt
+  git add . && g commit -qm "Initial config"
+  git switch -qc alice
+  sed -i 's/^greeting=.*/greeting=Hello, friends!/' config.txt && g commit -qam "Friendlier greeting"
+  git switch -q main
+  sed -i 's/^greeting=.*/greeting=Welcome aboard/' config.txt && g commit -qam "Nautical greeting"
+intro: |
+  A **conflict** happens when two branches change the *same lines* and Git can't decide
+  which version wins. It's normal and nothing is broken - Git simply asks you to decide.
+
+  In `~/team`, both `main` and Alice's branch `alice` changed the `greeting` line in
+  `config.txt`. Compare them with `git diff main alice`.
+
+  ![How a conflict appears in the file](diagram:git-conflict)
+steps:
+  - title: Trigger the conflict
+    body: |
+      From `main`, merge Alice's work:
+      ```
+      cd ~/team
+      git merge alice
+      ```
+      Git stops with `CONFLICT (content)`. Run `git status` and `cat config.txt`:
+
+      ```
+      <<<<<<< HEAD
+      greeting=Welcome aboard
+      =======
+      greeting=Hello, friends!
+      >>>>>>> alice
+      ```
+      Between `<<<<<<<` and `=======` is your version, below it is theirs.
+      (Panicking? `git merge --abort` puts everything back.)
+    check:
+      script: |
+        cd ~/team || exit 1
+        if git rev-parse -q --verify MERGE_HEAD >/dev/null; then exit 0; fi
+        git merge-base --is-ancestor alice HEAD 2>/dev/null && exit 0
+        echo "Run git merge alice from the main branch."; exit 1
+
+  - title: Resolve and commit
+    body: |
+      The team agreed the line should read exactly:
+      ```
+      greeting=Hello, friends! Welcome aboard
+      ```
+      Edit `config.txt` (`nano config.txt`): keep that line, **delete all three marker lines**,
+      and keep the other settings. Then tell Git it's resolved and finish the merge:
+      ```
+      git add config.txt
+      git commit --no-edit
+      ```
+    check:
+      script: |
+        cd ~/team || exit 1
+        ! grep -qE '^(<<<<<<<|=======|>>>>>>>)' config.txt || { echo "config.txt still has conflict markers."; exit 1; }
+        grep -qx 'greeting=Hello, friends! Welcome aboard' config.txt || { echo "The greeting line isn't the agreed text yet."; exit 1; }
+        grep -qx 'port=8080' config.txt && grep -qx 'app_name=penguin' config.txt || { echo "Don't lose the other settings (app_name, port)."; exit 1; }
+        ! git rev-parse -q --verify MERGE_HEAD >/dev/null || { echo "Resolved - now git add config.txt and git commit to finish the merge."; exit 1; }
+        [ "$(git rev-list --parents -n1 HEAD | wc -w)" -eq 3 ] || { echo "The latest commit should be the merge commit."; exit 1; }
+wrapup: |
+  Keep conflicts small by merging `main` into your branch often and keeping branches
+  short-lived. Editors like VS Code offer *Accept current / incoming / both* buttons for this.

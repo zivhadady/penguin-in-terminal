@@ -1,0 +1,21 @@
+<svg class="dg" viewBox="0 0 640 210" xmlns="http://www.w3.org/2000/svg">
+  <g class="mono" font-size="40" text-anchor="middle">
+    <text class="t" x="55" y="70">-</text>
+    <text class="cu" x="190" y="70">r w x</text>
+    <text class="cg" x="350" y="70">r - x</text>
+    <text class="co" x="510" y="70">- - -</text>
+  </g>
+  <g class="ln"><path d="M40 85 v8 h30 v-8"/><path d="M130 85 v8 h120 v-8"/><path d="M290 85 v8 h120 v-8"/><path d="M450 85 v8 h120 v-8"/></g>
+  <g text-anchor="middle">
+    <text class="s" x="55" y="114">file type</text><text class="s" x="55" y="130">(d = dir)</text>
+    <text class="t" x="190" y="116">user (owner)</text>
+    <text class="t" x="350" y="116">group</text>
+    <text class="t" x="510" y="116">others</text>
+    <text class="cu mono" x="190" y="146" font-size="22">4+2+1 = 7</text>
+    <text class="cg mono" x="350" y="146" font-size="22">4+0+1 = 5</text>
+    <text class="co mono" x="510" y="146" font-size="22">0</text>
+  </g>
+  <rect class="box" x="130" y="168" width="380" height="32" rx="8"/>
+  <text class="t mono" x="320" y="189" text-anchor="middle">r = 4 (read)   w = 2 (write)   x = 1 (execute)</text>
+  <text class="s" x="600" y="146" text-anchor="end">→ chmod 750</text>
+</svg>

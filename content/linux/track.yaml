@@ -1,0 +1,13 @@
+id: linux
+title: Linux Fundamentals
+tagline: Feel at home in the terminal
+color: "#f59e0b"
+order: 1
+description: |
+  Almost every server, container and cloud machine runs Linux. Learn to move around
+  the filesystem, work with files, chain commands together and control permissions -
+  the skills everything else in DevOps is built on.
+lessons:
+  - linux-navigation
+  - linux-pipes
+  - linux-permissions

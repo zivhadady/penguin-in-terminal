@@ -1,0 +1,83 @@
+id: git-branching
+title: Branches and merging
+summary: Develop a feature on its own branch and merge it back.
+minutes: 12
+concepts: [git branch, git switch, git merge, git log --graph]
+visual: { type: git, repo: ~/website }
+setup: |
+  rm -rf ~/website && mkdir ~/website && cd ~/website
+  git init -q -b main
+  # Learners who haven't set an identity yet (or reset their sandbox) can still commit here.
+  git config --global user.email >/dev/null || { git config user.name "Learner"; git config user.email "learner@penguin.local"; }
+  g() { git -c user.name="Pat Penguin" -c user.email="pat@example.com" "$@"; }
+  echo "<h1>Welcome</h1>" > index.html && git add . && g commit -qm "Create home page"
+  echo "body { font-family: sans-serif; }" > style.css && git add . && g commit -qm "Add basic styles"
+intro: |
+  A **branch** is a lightweight, movable pointer to a commit. Branches let you develop a
+  feature in isolation without disturbing the working version on `main`.
+
+  A website project is ready for you at `~/website` with two commits. Look around:
+  `cd ~/website`, `git log --oneline`, `git branch`.
+
+  ![What you'll build: a branch that splits off and merges back](diagram:git-branch)
+steps:
+  - title: Create a feature branch
+    body: |
+      Create a new branch called `feature/footer` and switch to it in one go:
+
+      ```
+      git switch -c feature/footer
+      ```
+      Your prompt now shows the current branch in brackets.
+    hint: Make sure you're in `~/website` first.
+    check:
+      script: |
+        cd ~/website || exit 1
+        b=$(git branch --show-current)
+        [ "$b" = "feature/footer" ] || { echo "You're on '$b'. Create and switch to feature/footer."; exit 1; }
+
+  - title: Commit on the branch
+    body: |
+      Create `footer.html` with any content and commit it on `feature/footer`.
+
+      Then run `git switch main` and `ls` - `footer.html` is gone! The file only exists on the
+      feature branch. Switch back and forth to see it come and go.
+    hint: |
+      `echo "<footer>Made with Git</footer>" > footer.html && git add footer.html && git commit -m "Add footer"`
+    check:
+      script: |
+        cd ~/website || exit 1
+        git rev-parse -q --verify feature/footer >/dev/null || { echo "Branch feature/footer doesn't exist."; exit 1; }
+        git cat-file -e feature/footer:footer.html 2>/dev/null || { echo "footer.html isn't committed on feature/footer yet."; exit 1; }
+
+  - title: Merge it into main
+    body: |
+      Your feature is done. Switch to `main` and **merge** the feature branch into it:
+
+      ```
+      git switch main
+      git merge feature/footer
+      ```
+      Visualise the history with `git log --oneline --graph --all`.
+    hint: You must be on `main` when you run `git merge feature/footer`.
+    check:
+      script: |
+        cd ~/website || exit 1
+        [ "$(git branch --show-current)" = "main" ] || { echo "Switch back to main."; exit 1; }
+        git merge-base --is-ancestor feature/footer main 2>/dev/null || { echo "main doesn't contain feature/footer's commits yet."; exit 1; }
+
+  - title: Clean up
+    body: |
+      Merged branches are clutter. Delete it with:
+      ```
+      git branch -d feature/footer
+      ```
+      `-d` refuses to delete unmerged work, protecting you from losing commits.
+    check:
+      script: |
+        cd ~/website || exit 1
+        ! git rev-parse -q --verify refs/heads/feature/footer >/dev/null || { echo "feature/footer still exists."; exit 1; }
+        git cat-file -e main:footer.html 2>/dev/null || { echo "footer.html should be on main."; exit 1; }
+wrapup: |
+  This is the **feature-branch workflow** used by most teams. On GitHub or GitLab, the
+  merge step usually happens through a *pull request* so teammates can review first.

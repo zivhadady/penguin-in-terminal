@@ -1,0 +1,83 @@
+id: aws-s3-basics
+title: Storing files in S3
+summary: Create a bucket, upload objects and apply S3 security best practices.
+minutes: 15
+environment: aws
+concepts: [aws cli, S3 buckets, objects, versioning, block public access]
+intro: |
+  **Amazon S3** (Simple Storage Service) stores files - called *objects* - in containers
+  called *buckets*. It's used for backups, static websites, data lakes and much more.
+
+  ![What you'll build: a private, versioned bucket](diagram:aws-s3)
+
+  Your sandbox has the official `aws` CLI connected to a **simulated AWS account** that
+  lives only inside your sandbox. Everything behaves like real AWS, but nothing leaves
+  this machine and nothing costs money.
+
+  Check who you are with:
+  ```
+  aws sts get-caller-identity
+  ```
+steps:
+  - title: Create a bucket
+    body: |
+      Create a bucket named `penguin-notes`:
+      ```
+      aws s3 mb s3://penguin-notes
+      ```
+      `mb` means *make bucket*. List your buckets with `aws s3 ls`.
+
+      In real AWS, bucket names are **globally unique** across all customers - you'd usually
+      add something like your company name or a random suffix.
+    check:
+      script: |
+        aws s3api head-bucket --bucket penguin-notes >/dev/null 2>&1 || { echo "Bucket penguin-notes doesn't exist yet."; exit 1; }
+
+  - title: Upload a file
+    body: |
+      Create a local file and upload it to the bucket under the key `docs/hello.txt`:
+      ```
+      echo "Hello from the cloud" > hello.txt
+      aws s3 cp hello.txt s3://penguin-notes/docs/hello.txt
+      ```
+      S3 has no real folders - `docs/` is just part of the object's name (its *key*),
+      but the console and CLI display it like a folder. Try `aws s3 ls s3://penguin-notes --recursive`.
+    check:
+      script: |
+        aws s3api head-object --bucket penguin-notes --key docs/hello.txt >/dev/null 2>&1 \
+          || { echo "s3://penguin-notes/docs/hello.txt not found."; exit 1; }
+
+  - title: Turn on versioning
+    body: |
+      With **versioning**, S3 keeps every version of an object, so an accidental overwrite
+      or delete can be undone - a cheap insurance policy against mistakes and ransomware.
+      ```
+      aws s3api put-bucket-versioning --bucket penguin-notes \
+        --versioning-configuration Status=Enabled
+      ```
+      Upload `hello.txt` again after changing it, then run
+      `aws s3api list-object-versions --bucket penguin-notes`.
+    check:
+      script: |
+        s=$(aws s3api get-bucket-versioning --bucket penguin-notes --query Status --output text 2>/dev/null)
+        [ "$s" = "Enabled" ] || { echo "Versioning is '$s', expected Enabled."; exit 1; }
+
+  - title: Block all public access
+    body: |
+      Accidentally public buckets are one of the most common causes of cloud data leaks.
+      **Block Public Access** overrides any policy or ACL that would make data public:
+      ```
+      aws s3api put-public-access-block --bucket penguin-notes \
+        --public-access-block-configuration \
+        BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+      ```
+    check:
+      script: |
+        c=$(aws s3api get-public-access-block --bucket penguin-notes --output json 2>/dev/null) \
+          || { echo "No public access block configured yet."; exit 1; }
+        for k in BlockPublicAcls IgnorePublicAcls BlockPublicPolicy RestrictPublicBuckets; do
+          echo "$c" | jq -e ".PublicAccessBlockConfiguration.$k == true" >/dev/null || { echo "$k is not true."; exit 1; }
+        done
+wrapup: |
+  You've applied two settings every production bucket should have. In real accounts you
+  can enforce Block Public Access for *all* buckets at the account level.

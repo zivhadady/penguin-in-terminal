@@ -1,0 +1,87 @@
+id: git-first-repo
+title: Your first repository
+summary: Configure Git, create a repository and record your first commits.
+minutes: 12
+concepts: [git config, git init, git status, git add, git commit, git log]
+visual: { type: git, repo: ~/my-project }
+intro: |
+  Git is a **version control system**: it takes snapshots (*commits*) of your project so
+  you can see what changed, when, by whom - and go back if needed.
+
+  Files move through three areas:
+
+  ![The three areas of Git](diagram:git-areas)
+
+  You edit files in the **working directory**, choose what goes into the next snapshot
+  by **staging** it, then **commit** the snapshot with a message.
+
+  Once you've created the repository, the **live view** under the terminal shows which
+  area each file is in, and your commit timeline.
+steps:
+  - title: Tell Git who you are
+    body: |
+      Every commit records an author. Set your name and email once with `git config --global`:
+
+      ```
+      git config --global user.name "Your Name"
+      git config --global user.email "you@example.com"
+      ```
+      Any values work here - this sandbox is private.
+    hint: Run both commands, then check with `git config --global --list`.
+    check:
+      script: |
+        [ -n "$(git config --global user.name)" ] || { echo "user.name isn't set yet."; exit 1; }
+        git config --global user.email | grep -q @ || { echo "user.email isn't set (or has no @)."; exit 1; }
+
+  - title: Create a repository
+    body: |
+      Create a new directory `~/my-project`, move into it and turn it into a Git repository
+      with `git init`. Git creates a hidden `.git` folder - that's where all history lives.
+
+      Run `git status` - it's the command you'll run most often.
+    hint: "`mkdir ~/my-project && cd ~/my-project && git init`"
+    solution: mkdir -p ~/my-project && cd ~/my-project && git init
+    check:
+      script: |
+        git -C ~/my-project rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+          || { echo "~/my-project isn't a Git repository yet."; exit 1; }
+
+  - title: Make your first commit
+    body: |
+      Create a file `README.md` with a line describing your project, then:
+
+      1. `git status` - Git sees an **untracked** file
+      2. `git add README.md` - stage it
+      3. `git status` again - now it's **ready to be committed**
+      4. `git commit -m "Add README"` - save the snapshot
+    hint: |
+      `echo "# My project" > README.md && git add README.md && git commit -m "Add README"`
+    check:
+      script: |
+        cd ~/my-project 2>/dev/null || exit 1
+        git rev-parse HEAD >/dev/null 2>&1 || { echo "No commits yet. Stage README.md and commit it."; exit 1; }
+        git ls-files --error-unmatch README.md >/dev/null 2>&1 || { echo "README.md isn't part of a commit yet."; exit 1; }
+
+  - title: Change, review, commit again
+    body: |
+      Add another line to `README.md`, then before committing look at **exactly** what changed:
+
+      ```
+      git diff
+      ```
+      Commit the change with a meaningful message, and view your history with
+      `git log --oneline`.
+
+      Good commit messages say *why*, e.g. `Explain how to run the project`.
+    hint: |
+      `echo "Run it with ./start.sh" >> README.md`, `git diff`, then `git commit -am "Explain how to run"`.
+      (`-a` stages changes to files Git already tracks.)
+    check:
+      script: |
+        cd ~/my-project 2>/dev/null || exit 1
+        n=$(git rev-list --count HEAD 2>/dev/null || echo 0)
+        [ "$n" -ge 2 ] || { echo "You have $n commit(s). Make a second one."; exit 1; }
+        [ -z "$(git status --porcelain)" ] || { echo "You have uncommitted changes - commit them so the working tree is clean."; exit 1; }
+wrapup: |
+  That's the core loop you'll use thousands of times: **edit → status/diff → add → commit**.
+  Next up: branches, which let you work on several things at once.

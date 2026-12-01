@@ -1,0 +1,22 @@
+<svg class="dg" viewBox="0 0 640 140" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="pipe-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <g class="ln" marker-end="url(#pipe-ah)">
+    <path d="M100 50 H112"/><path d="M206 50 H218"/><path d="M312 50 H324"/><path d="M418 50 H430"/><path d="M524 50 H536"/>
+  </g>
+  <g class="s mono" text-anchor="middle"><text x="107" y="34">|</text><text x="213" y="34">|</text><text x="319" y="34">|</text><text x="425" y="34">|</text><text x="531" y="34">|</text></g>
+  <rect class="box" x="6" y="30" width="94" height="40" rx="8"/><text class="t mono" x="53" y="55" text-anchor="middle">app.log</text>
+  <rect class="box" x="112" y="30" width="94" height="40" rx="8"/><text class="t mono" x="159" y="55" text-anchor="middle">grep ERROR</text>
+  <rect class="box" x="218" y="30" width="94" height="40" rx="8"/><text class="t mono" x="265" y="55" text-anchor="middle">grep -o</text>
+  <rect class="box" x="324" y="30" width="94" height="40" rx="8"/><text class="t mono" x="371" y="55" text-anchor="middle">sort</text>
+  <rect class="box" x="430" y="30" width="94" height="40" rx="8"/><text class="t mono" x="477" y="55" text-anchor="middle">uniq -c</text>
+  <rect class="hl" x="536" y="30" width="98" height="40" rx="8"/><text class="t mono" x="585" y="55" text-anchor="middle">sort -rn</text>
+  <g class="s" text-anchor="middle">
+    <text x="53" y="92">500 lines</text>
+    <text x="159" y="92">only errors</text>
+    <text x="265" y="92">user=bob</text><text x="265" y="108">user=alice …</text>
+    <text x="371" y="92">alice, alice,</text><text x="371" y="108">bob, bob …</text>
+    <text x="477" y="92">  9 user=bob</text><text x="477" y="108">  7 user=alice</text>
+    <text x="585" y="92">biggest first</text><text x="585" y="108">5 lines</text>
+  </g>
+  <text class="s" x="320" y="132" text-anchor="middle">each command's output becomes the next command's input</text>
+</svg>

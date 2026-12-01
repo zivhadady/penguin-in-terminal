@@ -1,0 +1,32 @@
+# Learner sandbox: the shell each user gets in the browser.
+# Runs as an unprivileged user with a read-only root filesystem (enforced at runtime).
+FROM docker.io/library/ubuntu:24.04
+
+ARG AWSCLI_VERSION=2.27.50
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      bash-completion ca-certificates coreutils curl file findutils git grep gawk \
+      jq less man-db manpages nano procps psmisc sed tree unzip vim-tiny \
+      bc htop iproute2 python3 \
+ && arch="$(uname -m)" \
+ && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${arch}-${AWSCLI_VERSION}.zip" -o /tmp/awscli.zip \
+ && unzip -q /tmp/awscli.zip -d /tmp \
+ && /tmp/aws/install \
+ && rm -rf /tmp/aws /tmp/awscli.zip \
+ && apt-get purge -y unzip && apt-get autoremove -y \
+ && rm -rf /var/lib/apt/lists/* \
+ && ln -sf /usr/bin/vim.tiny /usr/local/bin/vim \
+ # remove the default "ubuntu" user so our learner gets uid 1000
+ && (userdel -r ubuntu 2>/dev/null || true) \
+ && useradd --uid 1000 --create-home --shell /bin/bash learner \
+ # strip setuid/setgid bits: nothing in the sandbox should be able to gain privileges
+ && find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true
+
+COPY skel/ /etc/skel/
+RUN chmod -R a+rX /etc/skel
+
+USER learner
+WORKDIR /home/learner
+CMD ["sleep", "infinity"]

@@ -1,0 +1,86 @@
+id: linux-navigation
+title: Finding your way around
+summary: Move around the filesystem and create, copy and move files.
+minutes: 10
+concepts: [pwd, ls, cd, mkdir, touch, echo, cp, mv]
+visual: { type: tree, path: ~/playground }
+intro: |
+  Linux organises everything as a **tree of directories** starting at `/` (the *root*).
+  Your personal space is your **home directory**, `/home/learner`, which you can always
+  refer to with the shortcut `~`.
+
+  ![The Linux directory tree. You'll build the playground part.](diagram:linux-tree)
+
+  A few commands you'll use constantly:
+
+  | Command | What it does |
+  |---|---|
+  | `pwd` | **p**rint **w**orking **d**irectory - where am I? |
+  | `ls` | list what's in a directory (`ls -la` shows hidden files and details) |
+  | `cd <dir>` | **c**hange **d**irectory (`cd ..` goes up one level, `cd` alone goes home) |
+
+  Try them in the terminal on the right before starting the steps.
+steps:
+  - title: Make a playground directory
+    body: |
+      Create a directory called `playground` inside your home directory using `mkdir`
+      (**m**a**k**e **dir**ectory).
+
+      Then move into it with `cd` and confirm where you are with `pwd`.
+    hint: |
+      `mkdir ~/playground` creates it. `cd ~/playground` moves into it.
+    solution: mkdir ~/playground && cd ~/playground && pwd
+    check:
+      script: |
+        test -d ~/playground || { echo "I can't find a directory at ~/playground yet."; exit 1; }
+      success: Directory created. `pwd` should print /home/learner/playground.
+
+  - title: Create a file with some text
+    body: |
+      Inside `playground`, create a file called `notes.txt` that contains exactly the line:
+
+      ```
+      penguins love linux
+      ```
+
+      The `>` operator **redirects** a command's output into a file (overwriting it),
+      so `echo "some text" > file.txt` writes text to a file. Use `cat notes.txt` to read it back.
+    hint: |
+      `echo "penguins love linux" > ~/playground/notes.txt`
+    solution: echo "penguins love linux" > ~/playground/notes.txt
+    check:
+      script: |
+        f=~/playground/notes.txt
+        test -f "$f" || { echo "~/playground/notes.txt doesn't exist yet."; exit 1; }
+        grep -qx 'penguins love linux' "$f" || { echo "The file exists, but it should contain exactly: penguins love linux"; exit 1; }
+
+  - title: Copy and organise
+    body: |
+      Make a backup with `cp` (**c**o**p**y): copy `notes.txt` to `notes.bak`.
+
+      Then create a directory `archive` inside `playground` and **move** (`mv`) the
+      backup into it. `mv` is also how you rename files in Linux.
+
+      You should end up with:
+      ```
+      playground/
+      ├── archive/
+      │   └── notes.bak
+      └── notes.txt
+      ```
+      Run `tree ~/playground` to see it.
+    hint: |
+      From inside `~/playground`: `cp notes.txt notes.bak`, then `mkdir archive`, then `mv notes.bak archive/`.
+    solution: cd ~/playground && cp notes.txt notes.bak && mkdir -p archive && mv notes.bak archive/
+    check:
+      script: |
+        cd ~/playground 2>/dev/null || { echo "~/playground is missing."; exit 1; }
+        test -f notes.txt || { echo "notes.txt should still be in ~/playground (copy, don't move it)."; exit 1; }
+        test -f archive/notes.bak || { echo "Expected the backup at ~/playground/archive/notes.bak"; exit 1; }
+        test ! -e notes.bak || { echo "notes.bak is still in ~/playground - move it into archive/."; exit 1; }
+        cmp -s notes.txt archive/notes.bak || { echo "The backup's content doesn't match notes.txt."; exit 1; }
+wrapup: |
+  You just used the core navigation toolkit. Two habits that save time every day:
+
+  - Press **Tab** to auto-complete file and directory names.
+  - Press **↑** to bring back previous commands, or **Ctrl+R** to search your history.

@@ -1,0 +1,16 @@
+<svg class="dg" viewBox="0 0 640 200" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="iam-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <rect class="box" x="10" y="40" width="140" height="64" rx="10"/>
+  <text class="s" x="80" y="62" text-anchor="middle">WHO (principal)</text><text class="t mono" x="80" y="86" text-anchor="middle">deploy-bot</text>
+  <rect class="hl" x="200" y="22" width="240" height="100" rx="10"/>
+  <text class="s" x="320" y="42" text-anchor="middle">policy: ReadPenguinNotes</text>
+  <text class="t mono" x="214" y="66" font-size="12">"Effect": "Allow"</text>
+  <text class="t mono" x="214" y="86" font-size="12">"Action": "s3:GetObject"</text>
+  <text class="t mono" x="214" y="106" font-size="12">"Resource": ".../penguin-notes/*"</text>
+  <rect class="box" x="490" y="40" width="140" height="64" rx="10"/>
+  <text class="s" x="560" y="62" text-anchor="middle">WHICH (resource)</text><text class="t mono" x="560" y="86" text-anchor="middle">penguin-notes</text>
+  <g class="ln" marker-end="url(#iam-ah)"><path d="M152 72 H196"/><path d="M442 72 H486"/></g>
+  <text class="ok" x="320" y="150" text-anchor="middle" font-weight="600">✓ read objects in penguin-notes</text>
+  <text class="bad" x="320" y="172" text-anchor="middle">✕ delete objects   ✕ other buckets   ✕ EC2, IAM, …</text>
+  <text class="s" x="320" y="194" text-anchor="middle">anything not explicitly allowed is denied</text>
+</svg>

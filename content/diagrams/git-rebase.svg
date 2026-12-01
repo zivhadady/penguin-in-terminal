@@ -1,0 +1,23 @@
+<svg class="dg" viewBox="0 0 640 250" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="rb-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <text class="t" x="10" y="22" font-weight="600">Before</text>
+  <path class="lane-main" d="M40 60 H250"/>
+  <path class="lane-feat" d="M120 60 C150 60, 150 100, 180 100 H260"/>
+  <g class="cm-main"><circle cx="40" cy="60" r="10"/><circle cx="120" cy="60" r="10"/><circle cx="250" cy="60" r="10"/></g>
+  <g class="cm-feat"><circle cx="190" cy="100" r="10"/><circle cx="260" cy="100" r="10"/></g>
+  <g class="s" text-anchor="middle"><text x="250" y="40">C (new on main)</text><text x="190" y="128">X</text><text x="260" y="128">Y</text></g>
+  <path class="ln" marker-end="url(#rb-ah)" d="M300 80 H345"/>
+  <text class="t mono" x="322" y="70" text-anchor="middle" font-size="12">rebase</text>
+  <text class="t" x="360" y="22" font-weight="600">After  <tspan class="mono" font-weight="400">git rebase main</tspan></text>
+  <path class="lane-main" d="M380 60 H500"/>
+  <path class="lane-feat" d="M500 60 H620"/>
+  <g class="cm-main"><circle cx="380" cy="60" r="10"/><circle cx="440" cy="60" r="10"/><circle cx="500" cy="60" r="10"/></g>
+  <g class="cm-feat"><circle cx="560" cy="60" r="10"/><circle cx="620" cy="60" r="10"/></g>
+  <g class="s" text-anchor="middle"><text x="500" y="88">C</text><text x="560" y="88">X'</text><text x="620" y="88">Y'</text></g>
+  <text class="s" x="490" y="118" text-anchor="middle">X and Y are re-applied on top of C as new commits</text>
+  <line class="ln" x1="10" y1="150" x2="630" y2="150" stroke-dasharray="4 4"/>
+  <text class="t" x="10" y="178" font-weight="600">Merge vs. rebase</text>
+  <text class="s" x="10" y="200"><tspan class="t">merge</tspan>  keeps history exactly as it happened and adds a merge commit</text>
+  <text class="s" x="10" y="220"><tspan class="t">rebase</tspan> rewrites your branch into a clean, straight line</text>
+  <text class="s bad" x="10" y="242">Golden rule: never rebase commits that others have already pulled</text>
+</svg>

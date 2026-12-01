@@ -1,0 +1,86 @@
+id: linux-pipes
+title: Pipes and text superpowers
+summary: Search, count and sort a real log file by chaining small commands.
+minutes: 15
+concepts: [cat, grep, wc, sort, uniq, head, pipes]
+visual: { type: tree, path: ~/answers }
+setup: |
+  mkdir -p ~/logs ~/answers
+  python3 - <<'PY'
+  import random, os
+  random.seed(42)
+  users = ["alice", "bob", "carol", "dave", "erin"]
+  levels = ["INFO"] * 12 + ["WARN"] * 3 + ["ERROR"] * 2
+  with open(os.path.expanduser("~/logs/app.log"), "w") as f:
+      for i in range(500):
+          f.write(f"2026-11-30T10:{i // 60:02d}:{i % 60:02d}Z {random.choice(levels)} user={random.choice(users)} request handled\n")
+  PY
+intro: |
+  The Unix philosophy: **small tools that each do one thing well**, combined with the
+  **pipe** `|`, which sends one command's output into the next command's input.
+
+  ```
+  cat file | grep ERROR | wc -l
+  ```
+  reads a file, keeps only lines containing `ERROR`, and counts them.
+
+  ![The pipeline you'll build in step 3](diagram:linux-pipes)
+
+  A log file from a pretend web app is waiting at `~/logs/app.log`. Have a look with
+  `head ~/logs/app.log` (first 10 lines) or `less ~/logs/app.log` (press `q` to quit).
+steps:
+  - title: How many lines?
+    body: |
+      Count the lines in `~/logs/app.log` using `wc -l` and save **just the number**
+      into `~/answers/lines.txt`.
+
+      Tip: `wc -l < file` prints only the number, while `wc -l file` also prints the filename.
+    hint: |
+      `wc -l < ~/logs/app.log > ~/answers/lines.txt`
+    solution: wc -l < ~/logs/app.log > ~/answers/lines.txt
+    check:
+      script: |
+        test -f ~/answers/lines.txt || { echo "Save your answer to ~/answers/lines.txt"; exit 1; }
+        expected=$(wc -l < ~/logs/app.log)
+        got=$(tr -d '[:space:]' < ~/answers/lines.txt)
+        [ "$got" = "$expected" ] || { echo "~/answers/lines.txt contains '$got' - that's not the line count."; exit 1; }
+
+  - title: Find the errors
+    body: |
+      Use `grep` to extract every line containing `ERROR` into `~/answers/errors.log`.
+      `grep PATTERN FILE` prints matching lines.
+    hint: |
+      `grep ERROR ~/logs/app.log > ~/answers/errors.log`
+    solution: grep ERROR ~/logs/app.log > ~/answers/errors.log
+    check:
+      script: |
+        test -f ~/answers/errors.log || { echo "Save the error lines to ~/answers/errors.log"; exit 1; }
+        diff -q <(grep ERROR ~/logs/app.log) ~/answers/errors.log >/dev/null \
+          || { echo "errors.log should contain exactly the ERROR lines from app.log, nothing else."; exit 1; }
+
+  - title: Who hits the most errors?
+    body: |
+      Build a pipeline that counts **errors per user**, most first. Save its output to
+      `~/answers/top-users.txt`. Useful pieces:
+
+      - `grep -o 'user=[a-z]*'` prints only the matching part of each line
+      - `sort` groups identical lines together
+      - `uniq -c` counts consecutive identical lines
+      - `sort -rn` sorts numerically, largest first
+
+      Build it up one command at a time and look at the output at each stage - that's how
+      the pros do it.
+    hint: |
+      `grep ERROR ~/logs/app.log | grep -o 'user=[a-z]*' | sort | uniq -c | sort -rn`
+    solution: grep ERROR ~/logs/app.log | grep -o 'user=[a-z]*' | sort | uniq -c | sort -rn > ~/answers/top-users.txt
+    check:
+      script: |
+        f=~/answers/top-users.txt
+        test -s "$f" || { echo "Save your pipeline output to ~/answers/top-users.txt"; exit 1; }
+        top=$(grep ERROR ~/logs/app.log | grep -o 'user=[a-z]*' | sort | uniq -c | sort -rn | head -1 | awk '{print $2}')
+        first=$(head -1 "$f" | grep -o 'user=[a-z]*')
+        [ "$first" = "$top" ] || { echo "The first line should be the user with the most errors, with its count."; exit 1; }
+        [ "$(wc -l < "$f")" -eq 5 ] || { echo "Expected one line per user (5 users)."; exit 1; }
+wrapup: |
+  Pipelines like this answer real production questions in seconds: *which endpoint is
+  slowest? which IP is hammering us?* Explore `cut`, `awk` and `sed` next.

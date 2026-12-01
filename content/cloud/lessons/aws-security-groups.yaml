@@ -1,0 +1,80 @@
+id: aws-security-groups
+title: Firewalls with security groups
+summary: Open only the ports you need and close a dangerous SSH rule.
+minutes: 12
+environment: aws
+concepts: [VPC, security groups, ingress rules, CIDR]
+setup: |
+  vpc=$(aws ec2 describe-vpcs --filters Name=is-default,Values=true --query 'Vpcs[0].VpcId' --output text)
+  if ! aws ec2 describe-security-groups --filters Name=group-name,Values=legacy-sg --query 'SecurityGroups[0].GroupId' --output text | grep -q '^sg-'; then
+    sg=$(aws ec2 create-security-group --group-name legacy-sg --description "Old server" --vpc-id "$vpc" --query GroupId --output text)
+    aws ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 22 --cidr 0.0.0.0/0 >/dev/null
+    aws ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 443 --cidr 0.0.0.0/0 >/dev/null
+  fi
+intro: |
+  A **security group** is a virtual firewall around AWS resources like EC2 servers.
+  It's **deny-by-default**: you add *ingress* (inbound) rules for traffic you want to allow.
+
+  Rules use **CIDR** notation for addresses: `0.0.0.0/0` means *the entire internet*,
+  `203.0.113.7/32` means *exactly one IP address*.
+
+  ![The firewall you'll configure](diagram:aws-sg)
+
+  List the existing groups: `aws ec2 describe-security-groups --output table`
+steps:
+  - title: Create a group for a web server
+    body: |
+      Find the default VPC (your private network in AWS):
+      ```
+      VPC=$(aws ec2 describe-vpcs --filters Name=is-default,Values=true \
+            --query 'Vpcs[0].VpcId' --output text)
+      echo $VPC
+      ```
+      Then create a security group called `web-sg`:
+      ```
+      aws ec2 create-security-group --group-name web-sg \
+        --description "Public web server" --vpc-id $VPC
+      ```
+      The `--query` option uses JMESPath to pick fields out of the JSON response.
+    check:
+      script: |
+        aws ec2 describe-security-groups --filters Name=group-name,Values=web-sg \
+          --query 'SecurityGroups[0].GroupId' --output text 2>/dev/null | grep -q '^sg-' \
+          || { echo "Security group web-sg not found."; exit 1; }
+
+  - title: Allow HTTPS from anywhere
+    body: |
+      Web visitors need to reach port **443** (HTTPS) from anywhere:
+      ```
+      SG=$(aws ec2 describe-security-groups --filters Name=group-name,Values=web-sg \
+           --query 'SecurityGroups[0].GroupId' --output text)
+      aws ec2 authorize-security-group-ingress --group-id $SG \
+        --protocol tcp --port 443 --cidr 0.0.0.0/0
+      ```
+      Don't open port 80 or 22 - HTTPS only.
+    check:
+      script: |
+        perms=$(aws ec2 describe-security-groups --filters Name=group-name,Values=web-sg --query 'SecurityGroups[0].IpPermissions' --output json)
+        echo "$perms" | jq -e 'any(.[]; .FromPort == 443 and .ToPort == 443 and any(.IpRanges[]; .CidrIp == "0.0.0.0/0"))' >/dev/null \
+          || { echo "web-sg has no rule allowing TCP 443 from 0.0.0.0/0."; exit 1; }
+        echo "$perms" | jq -e 'all(.[]; .FromPort == 443)' >/dev/null || { echo "web-sg should only allow port 443."; exit 1; }
+
+  - title: Close the open SSH port
+    body: |
+      Security audit! `legacy-sg` allows **SSH (port 22) from the entire internet** - bots
+      scan for this constantly. Inspect it, then remove that rule while keeping HTTPS:
+      ```
+      aws ec2 revoke-security-group-ingress --group-id <legacy-sg id> \
+        --protocol tcp --port 22 --cidr 0.0.0.0/0
+      ```
+      Better options for admin access: **AWS Systems Manager Session Manager** (no open
+      ports at all), or SSH restricted to a VPN's IP range.
+    check:
+      script: |
+        perms=$(aws ec2 describe-security-groups --filters Name=group-name,Values=legacy-sg --query 'SecurityGroups[0].IpPermissions' --output json)
+        echo "$perms" | jq -e 'any(.[]; .FromPort <= 22 and .ToPort >= 22 and any(.IpRanges[]; .CidrIp == "0.0.0.0/0"))' >/dev/null \
+          && { echo "legacy-sg still allows SSH from 0.0.0.0/0."; exit 1; }
+        echo "$perms" | jq -e 'any(.[]; .FromPort == 443)' >/dev/null || { echo "Keep the HTTPS rule on legacy-sg - only remove SSH."; exit 1; }
+wrapup: |
+  This is exactly what cloud security scanners flag first. In the AWS infrastructure for
+  *this very platform*, servers have **no inbound ports** open to the internet at all.

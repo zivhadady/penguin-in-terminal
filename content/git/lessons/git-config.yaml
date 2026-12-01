@@ -1,0 +1,79 @@
+id: git-config
+title: Configuring Git
+summary: Understand config levels, create aliases and set sensible defaults.
+minutes: 10
+concepts: [git config, --global, --local, aliases, pull.rebase]
+setup: |
+  rm -rf ~/work-project && mkdir ~/work-project && cd ~/work-project && git init -q -b main
+intro: |
+  Git reads settings from **three levels**. When the same setting appears in more than
+  one, the most specific wins:
+
+  ![Git configuration levels](diagram:git-config-levels)
+
+  See every setting and the file it came from:
+  ```
+  git config --list --show-origin
+  ```
+steps:
+  - title: Create a shortcut alias
+    body: |
+      Typing `git log --oneline --graph --all --decorate` gets old fast. Create an
+      **alias** so `git lg` runs it:
+      ```
+      git config --global alias.lg "log --oneline --graph --all --decorate"
+      ```
+      Try `git lg` inside any repository, for example `cd ~/work-project`.
+    check:
+      script: |
+        a=$(git config --global alias.lg) || { echo "No alias.lg found in your global config."; exit 1; }
+        echo "$a" | grep -q -- '--graph' || { echo "alias.lg is '$a' - it should include --graph."; exit 1; }
+
+  - title: Rebase when pulling
+    body: |
+      By default `git pull` creates a merge commit whenever your local branch and the
+      remote have both moved on. Many teams prefer **rebasing** your local commits on top
+      instead, which keeps history linear (you'll practise rebasing in the next lessons):
+      ```
+      git config --global pull.rebase true
+      ```
+      Add `rebase.autoStash true` too, so Git sets aside uncommitted changes during a
+      rebase and restores them afterwards.
+    hint: Two commands - `git config --global pull.rebase true` and `git config --global rebase.autoStash true`.
+    check:
+      script: |
+        [ "$(git config --global pull.rebase)" = "true" ] || { echo "pull.rebase is not set to true."; exit 1; }
+        [ "$(git config --global rebase.autoStash)" = "true" ] || { echo "Also set rebase.autoStash to true."; exit 1; }
+
+  - title: Override a setting for one repository
+    body: |
+      `~/work-project` is a work repository, so commits there should use your **work email**
+      while every other repository keeps your personal one. Without `--global`, `git config`
+      writes to the current repository's `.git/config`:
+      ```
+      cd ~/work-project
+      git config user.email "you@company.example"
+      ```
+      Compare `git config user.email` inside and outside the repository.
+    check:
+      script: |
+        e=$(git -C ~/work-project config --local user.email) || { echo "No local user.email in ~/work-project yet."; exit 1; }
+        echo "$e" | grep -q '@company.example$' || { echo "The local email is '$e' - use an @company.example address."; exit 1; }
+        [ "$(git config --global user.email)" != "$e" ] || { echo "Your global email changed too - only set it locally (without --global)."; exit 1; }
+
+  - title: Choose your editor
+    body: |
+      Git opens an editor for commit messages, interactive rebases and merges. Make it
+      explicit so there are no surprises:
+      ```
+      git config --global core.editor nano
+      ```
+      (`vim` or `code --wait` for VS Code are popular too.) Then look at your whole global
+      config file with `cat ~/.gitconfig`.
+    check:
+      script: |
+        ed=$(git config --global core.editor) || { echo "core.editor isn't set."; exit 1; }
+        command -v "${ed%% *}" >/dev/null || { echo "'$ed' isn't installed in this sandbox - try nano or vim."; exit 1; }
+wrapup: |
+  Your `~/.gitconfig` is worth keeping in a *dotfiles* repository so every new machine
+  gets your aliases and defaults instantly.

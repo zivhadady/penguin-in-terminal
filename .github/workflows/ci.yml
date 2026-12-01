@@ -1,0 +1,120 @@
+# Continuous integration: lint workflows, test, build, scan and generate SBOMs.
+# Runs on pull requests and weekly. Pushes to main and release tags run it through
+# release.yml (as a reusable workflow) before anything is published.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: "0 6 * * 1" # weekly: new CVEs appear even when the code doesn't change
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  workflow-lint:
+    name: Lint workflows (actionlint + zizmor)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: "actionlint: syntax, expressions, shellcheck of run steps"
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo docker.io/rhysd/actionlint:1.7.12 -color
+      - name: "zizmor: workflow security (injection, permissions, pinning)"
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/zizmorcore/zizmor:1.32.0 --offline --min-severity medium /repo/.github/workflows
+
+  build-test-scan:
+    name: Test, scan and SBOM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to the repository's Security tab
+    env:
+      ENGINE: docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies (lockfile only, no install scripts)
+        run: npm ci --ignore-scripts
+        working-directory: app
+      - name: npm audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: app
+      - name: Unit tests
+        run: npm test
+        working-directory: app
+
+      - name: Build images
+        run: ./scripts/local.sh build
+      - name: End-to-end tests (solve every lesson in a real sandbox)
+        run: E2E=1 CONTAINER_SOCKET=/var/run/docker.sock node --test test/
+        working-directory: app
+
+      - name: Security scans (gitleaks, trivy fs/config/image)
+        id: scan
+        run: ./scripts/scan.sh
+      - name: SBOM generation and checks (vulnerabilities, licenses)
+        id: sbom
+        if: success() || steps.scan.conclusion == 'failure'
+        run: ./scripts/sbom.sh
+
+      # Findings appear under Security > Code scanning and as annotations on PRs.
+      # Fork PRs get a read-only token, so uploads are skipped there.
+      - name: Upload gitleaks results
+        if: always() && hashFiles('reports/gitleaks.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: reports/gitleaks.sarif
+          category: gitleaks
+      - name: Upload trivy fs results
+        if: always() && hashFiles('reports/trivy-fs.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: reports/trivy-fs.sarif
+          category: trivy-fs
+      - name: Upload trivy config results
+        if: always() && hashFiles('reports/trivy-config.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: reports/trivy-config.sarif
+          category: trivy-config
+      - name: Upload trivy app image results
+        if: always() && hashFiles('reports/trivy-image-pit-app.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: reports/trivy-image-pit-app.sarif
+          category: trivy-image-app
+      - name: Upload trivy sandbox image results
+        if: always() && hashFiles('reports/trivy-image-pit-sandbox.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: reports/trivy-image-pit-sandbox.sarif
+          category: trivy-image-sandbox
+
+      - name: Upload reports and SBOMs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-reports-and-sbom
+          path: |
+            reports/*.sarif
+            reports/*.json
+            reports/sbom/
+          retention-days: 30
+          if-no-files-found: warn

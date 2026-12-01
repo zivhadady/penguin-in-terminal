@@ -1,0 +1,19 @@
+<svg class="dg" viewBox="0 0 640 200" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="sg-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <text x="50" y="96" text-anchor="middle" font-size="34">🌐</text>
+  <text class="s" x="50" y="124" text-anchor="middle">internet</text><text class="s mono" x="50" y="140" text-anchor="middle">0.0.0.0/0</text>
+  <g class="ln" marker-end="url(#sg-ah)">
+    <path class="ok-s" d="M85 70 H470"/>
+    <path class="bad-s" d="M85 125 H315"/>
+  </g>
+  <text class="t mono ok" x="150" y="60">HTTPS :443</text>
+  <text class="t mono bad" x="150" y="116">SSH :22</text>
+  <rect class="wall" x="320" y="20" width="22" height="160" rx="4"/>
+  <text class="s" x="331" y="196" text-anchor="middle">security group</text>
+  <text class="ok" x="360" y="64" font-size="18" font-weight="700">✓</text>
+  <text class="bad" x="290" y="132" font-size="20" font-weight="700">✕</text>
+  <rect class="hl" x="480" y="45" width="150" height="56" rx="10"/>
+  <text class="t" x="555" y="70" text-anchor="middle" font-weight="600">EC2 web server</text>
+  <text class="s" x="555" y="90" text-anchor="middle">only 443 reaches it</text>
+  <text class="s" x="480" y="140">admin access: SSM Session</text><text class="s" x="480" y="156">Manager, no open ports</text>
+</svg>
