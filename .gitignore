@@ -1,6 +1,8 @@
 node_modules/
 .data/
 *.log
+# simulated container logs for kubectl logs (k8s-sim), not runtime logs
+!k8s-sim/logs/*.log
 .env
 # Terraform
 .terraform/

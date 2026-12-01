@@ -1,0 +1,5 @@
+2026-12-01T03:31:10.000000000Z stdout F 2026-12-01T03:31:10Z INFO  reports starting version=3.1.0 heap_limit=auto
+2026-12-01T03:31:11.000000000Z stdout F 2026-12-01T03:31:11Z INFO  loading monthly sales data rows=1840221
+2026-12-01T03:31:14.000000000Z stdout F 2026-12-01T03:31:14Z INFO  dataset loaded rss=181MiB
+2026-12-01T03:31:14.000000000Z stdout F 2026-12-01T03:31:14Z INFO  report "monthly-sales" ready
+2026-12-01T03:31:14.000000000Z stdout F 2026-12-01T03:31:14Z INFO  listening on :8080

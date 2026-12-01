@@ -1,0 +1,5 @@
+2026-12-01T03:20:02.000000000Z stdout F 2026-12-01T03:20:02Z INFO  orders starting version=1.3.0
+2026-12-01T03:20:02.000000000Z stdout F 2026-12-01T03:20:02Z INFO  connected to database host=orders-db.shop.svc:5432 db=orders
+2026-12-01T03:20:02.000000000Z stdout F 2026-12-01T03:20:02Z INFO  ran 0 pending migrations
+2026-12-01T03:20:03.000000000Z stdout F 2026-12-01T03:20:03Z INFO  consuming queue=new-orders
+2026-12-01T03:20:03.000000000Z stdout F 2026-12-01T03:20:03Z INFO  listening on :8080
