@@ -1,6 +1,6 @@
 # Learner sandbox: the shell each user gets in the browser.
 # Runs as an unprivileged user with a read-only root filesystem (enforced at runtime).
-FROM docker.io/library/ubuntu:24.04
+FROM docker.io/library/ubuntu:26.04
 
 ARG AWSCLI_VERSION=2.27.50
 # kubectl matches the simulated cluster's Kubernetes version (KUBE_VERSION in k8s-sim/Containerfile).
