@@ -1,0 +1,63 @@
+# Per-learner Kubernetes simulator for the incident-response lessons.
+# kwok runs a real kube-apiserver, etcd, controller-manager and scheduler with fake nodes:
+# Deployments, ReplicaSets, rollouts, `kubectl describe` and events are all real, but no
+# container ever runs, so it needs no privileges. kwok.yaml adds "fault" stages that make
+# known-bad workloads crash-loop (panic) or get OOMKilled, and agent.sh gives every pod
+# realistic `kubectl logs` output from ./logs.
+#
+# The Kubernetes and etcd binaries are downloaded here (checksum-verified) instead of using
+# the ones bundled in the kwok image, so security fixes don't wait for a kwok release.
+ARG KUBE_VERSION=v1.36.6
+ARG ETCD_VERSION=v3.6.16
+ARG KWOK_VERSION=v0.8.0
+ARG KWOK_COMMIT=156033d7df7ea0e09cea82b715fe566ea68aeeb4
+
+# kwok and kwokctl rebuilt from the tagged source with a current Go toolchain and patched
+# libraries: the release binaries were built with Go 1.26.0 and carry many fixable CVEs.
+# (x/net and grpc pull in fixed x/crypto, x/text and otel/sdk versions.)
+FROM docker.io/library/golang:1.27.4-alpine3.23 AS kwok
+ARG KWOK_VERSION KWOK_COMMIT
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
+WORKDIR /src
+RUN apk add --no-cache git \
+ && git clone --quiet --depth 1 --branch "${KWOK_VERSION}" https://github.com/kubernetes-sigs/kwok . \
+ && test "$(git rev-parse HEAD)" = "${KWOK_COMMIT}" \
+ && go get golang.org/x/net@v0.62.0 google.golang.org/grpc@v1.83.2 github.com/klauspost/compress@v1.18.7 \
+ && go mod tidy \
+ && go build -ldflags "-s -w" -o /out/ ./cmd/kwok ./cmd/kwokctl \
+ && /out/kwokctl --version
+
+FROM docker.io/library/alpine:3.23.8 AS fetch
+ARG KUBE_VERSION ETCD_VERSION
+SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
+WORKDIR /out
+RUN apk add --no-cache curl \
+ && arch="$(case "$(uname -m)" in x86_64) echo amd64;; aarch64) echo arm64;; esac)" \
+ && for b in kube-apiserver kube-controller-manager kube-scheduler kubectl; do \
+      curl -fsSLo "$b" "https://dl.k8s.io/release/${KUBE_VERSION}/bin/linux/${arch}/${b}" \
+      && echo "$(curl -fsSL "https://dl.k8s.io/release/${KUBE_VERSION}/bin/linux/${arch}/${b}.sha256")  ${b}" | sha256sum -c - ; \
+    done \
+ && tarball="etcd-${ETCD_VERSION}-linux-${arch}.tar.gz" \
+ && curl -fsSLO "https://github.com/etcd-io/etcd/releases/download/${ETCD_VERSION}/${tarball}" \
+ && curl -fsSL "https://github.com/etcd-io/etcd/releases/download/${ETCD_VERSION}/SHA256SUMS" | grep " ${tarball}\$" | sha256sum -c - \
+ && tar -xzf "${tarball}" --strip-components=1 "etcd-${ETCD_VERSION}-linux-${arch}/etcd" \
+ && rm "${tarball}" && chmod 0755 /out/*
+
+FROM registry.k8s.io/kwok/cluster:v0.8.0-k8s.v1.36.1
+ARG KUBE_VERSION ETCD_VERSION
+RUN apk upgrade --no-cache \
+ && rm -rf /root/.kwok \
+ && adduser -D -u 10001 -h /home/kwok kwok
+COPY --from=fetch /out/ /opt/k8s/bin/
+COPY --from=kwok /out/kwok /out/kwokctl /usr/local/bin/
+COPY kwok.yaml agent.sh entrypoint.sh /etc/pit/
+COPY logs/ /etc/pit/logs/
+RUN sed -i "s/@KUBE_VERSION@/${KUBE_VERSION}/; s/@ETCD_VERSION@/${ETCD_VERSION#v}/" /etc/pit/kwok.yaml \
+ && chmod 0755 /etc/pit/agent.sh /etc/pit/entrypoint.sh && chmod -R a+rX /etc/pit
+USER 10001
+ENV HOME=/home/kwok
+# hadolint ignore=DL3025
+HEALTHCHECK --interval=10s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/readyz || exit 1
+ENTRYPOINT ["/etc/pit/entrypoint.sh"]
+CMD ["--config", "/etc/pit/kwok.yaml", "--enable-crds=Logs"]

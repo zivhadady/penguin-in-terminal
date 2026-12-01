@@ -1,0 +1,122 @@
+id: incident-k8s-rollback
+title: "Kubernetes: roll back a bad release"
+summary: Version 2.0.0 panics in production. Find it, roll back in one command and record why.
+minutes: 12
+environment: k8s
+concepts: [rollout status, rollout history, rollout undo, ReplicaSets, change-cause]
+setup: |
+  kubectl delete namespace shop --ignore-not-found --wait=true >/dev/null
+  kubectl create namespace shop >/dev/null
+  kubectl config set-context --current --namespace=shop >/dev/null
+  kubectl apply -n shop -f - >/dev/null <<'YAML'
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: shop-api
+    labels: { app: shop-api }
+    annotations: { kubernetes.io/change-cause: "release 1.9.3" }
+  spec:
+    replicas: 4
+    selector: { matchLabels: { app: shop-api } }
+    template:
+      metadata: { labels: { app: shop-api } }
+      spec:
+        containers:
+        - { name: api, image: registry.local/shop-api:1.9.3 }
+  YAML
+  kubectl rollout status deploy/shop-api -n shop --timeout=20s >/dev/null || exit 1
+  kubectl set image deploy/shop-api -n shop api=registry.local/shop-api:2.0.0 >/dev/null
+  kubectl annotate deploy/shop-api -n shop --overwrite kubernetes.io/change-cause="release 2.0.0: new pricing engine" >/dev/null
+  # Wait until the pods crash-loop and the simulator has attached their logs.
+  for _ in $(seq 40); do
+    crashing=$(kubectl get pods -n shop --no-headers 2>/dev/null | awk '/CrashLoopBackOff/ {print $1}')
+    logged=0
+    for p in $crashing; do kubectl logs -n shop "$p" --previous 2>/dev/null | grep -q . && logged=$((logged + 1)); done
+    [ "$logged" -ge 1 ] && exit 0
+    sleep 0.5
+  done
+  echo "new pods did not crash"; exit 1
+intro: |
+  **16:05.** Release 2.0.0 of `shop-api` went out ten minutes ago. Error rates are up and
+  the deploy pipeline is still "waiting for rollout". Your namespace is set to `shop`.
+
+  A **Deployment** doesn't run pods directly. Each version of the pod template gets its own
+  **ReplicaSet**. A rolling update scales the new one up and the old one down, a few pods at
+  a time, and **pauses when new pods never become Ready**. That's why some users still get
+  the old, working version.
+
+  ![A stuck rolling update](diagram:incident-rollout)
+
+  In an incident, **mitigate first, debug later**. Getting users back to a working version
+  beats finding the bug while the site is broken.
+steps:
+  - title: Confirm the bad release
+    body: |
+      ```
+      kubectl rollout status deployment/shop-api --timeout=5s
+      kubectl get replicasets -o wide
+      kubectl get pods
+      kubectl logs <one of the crashing pods>
+      ```
+      Which image tag is crashing? Write the version (for example `1.2.3`) into
+      `~/answers/bad-version.txt`.
+    hint: |
+      `kubectl get rs -o wide` shows `shop-api:2.0.0` with 0 ready pods, and its logs end in a
+      `panic: ... nil pointer dereference`. `mkdir -p ~/answers && echo 2.0.0 > ~/answers/bad-version.txt`
+    check:
+      script: |
+        f=~/answers/bad-version.txt
+        [ -s "$f" ] || { echo "Write the crashing version into ~/answers/bad-version.txt"; exit 1; }
+        v=$(tr -d '[:space:]' < "$f"); v=${v#v}; v=${v##*:}
+        [ "$v" = 2.0.0 ] || { echo "'$v' isn't the version whose pods are crashing. Check kubectl get rs -o wide."; exit 1; }
+
+  - title: Roll back
+    body: |
+      Kubernetes keeps the old ReplicaSets around for exactly this moment:
+
+      ```
+      kubectl rollout history deployment/shop-api
+      kubectl rollout undo deployment/shop-api
+      kubectl rollout status deployment/shop-api
+      ```
+      `undo` goes back to the previous revision. `--to-revision=N` picks a specific one.
+    hint: |
+      `kubectl rollout undo deployment/shop-api`
+    check:
+      script: |
+        img=$(kubectl get deploy shop-api -n shop -o jsonpath='{.spec.template.spec.containers[0].image}')
+        [ "$img" = registry.local/shop-api:1.9.3 ] || { echo "The deployment still uses $img. Roll back to 1.9.3."; exit 1; }
+        kubectl rollout status deploy/shop-api -n shop --timeout=15s >/dev/null 2>&1 || { echo "The rollback hasn't finished. Check kubectl get pods."; exit 1; }
+        ready=$(kubectl get deploy shop-api -n shop -o jsonpath='{.status.readyReplicas}')
+        [ "${ready:-0}" -ge 4 ] || { echo "Only ${ready:-0} of 4 pods are ready."; exit 1; }
+      success: "All 4 pods are back on 1.9.3. Users are happy again."
+
+  - title: Leave a note for the next person
+    body: |
+      Look at the history again:
+
+      ```
+      kubectl rollout history deployment/shop-api
+      ```
+      The rollback copied the old revision's description, so anyone reading this later can't
+      tell **why** it happened. Record the reason in the `kubernetes.io/change-cause` annotation.
+      Mention that it was a **rollback**:
+
+      ```
+      kubectl annotate deployment/shop-api --overwrite \
+        kubernetes.io/change-cause="rollback to 1.9.3: 2.0.0 panics in pricing engine"
+      ```
+    hint: |
+      Use the `kubectl annotate` command shown, then `kubectl rollout history deployment/shop-api`.
+    check:
+      script: |
+        cause=$(kubectl get deploy shop-api -n shop -o jsonpath='{.metadata.annotations.kubernetes\.io/change-cause}')
+        echo "$cause" | grep -qi rollback || { echo "The change-cause is '$cause'. Annotate it with a reason that mentions the rollback."; exit 1; }
+wrapup: |
+  - `kubectl rollout status` tells you whether a release really finished. Put it in your
+    deploy pipeline so a stuck rollout fails the build.
+  - `kubectl rollout undo` is the fastest safe fix: old ReplicaSets are kept
+    (`revisionHistoryLimit`, 10 by default).
+  - Mitigate first, then debug the 2.0.0 panic in staging, without users watching.
+  - Next level: readiness probes, `maxUnavailable: 0`, and canary releases limit how many users
+    see a bad version in the first place.

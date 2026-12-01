@@ -1,0 +1,87 @@
+# Accepted vulnerability risks for `trivy image` / `trivy sbom` (scripts/scan.sh, sbom.sh, release.yml).
+# Every entry is scoped to exact file paths, explains why, and EXPIRES: once expired the
+# finding fails CI again and must be re-checked (usually: bump KUBE_VERSION / ETCD_VERSION /
+# KUBECTL_VERSION to the newest patch release that is at least two weeks old).
+#
+# Why these are accepted (reviewed 2026-12-01):
+#   * They are in Go libraries vendored into the *official, upstream* Kubernetes v1.36.6 and
+#     etcd v3.6.16 release binaries, the newest patches at least two weeks old. Upstream fixes
+#     them in its next monthly patch; rebuilding Kubernetes ourselves on every CI run isn't worth it.
+#   * opt/k8s/bin/* only runs inside the per-learner Kubernetes simulator (pit-k8s): no
+#     internet, reachable only from that one learner's sandbox, no privileges, and the
+#     learner is already cluster-admin of it. The worst case is a learner crashing their
+#     own simulated cluster.
+#   * usr/local/bin/kubectl (sandbox) is a client that only talks to that simulator.
+vulnerabilities:
+  - id: CVE-2026-39821
+    statement: "golang.org/x/net v0.56.0 (fixed in 0.57.0) in upstream release binaries: Privilege escalation via incorrect Punycode label processing"
+    paths:
+      - opt/k8s/bin/kube-apiserver
+      - opt/k8s/bin/kube-controller-manager
+      - opt/k8s/bin/kube-scheduler
+      - opt/k8s/bin/kubectl
+      - usr/local/bin/kubectl
+    expired_at: 2027-01-15
+  - id: CVE-2026-39883
+    statement: "go.opentelemetry.io/otel/sdk v1.40.0 (fixed in 1.43.0) in upstream release binaries: Arbitrary code execution via PATH hijacking on BSD/Solaris"
+    paths:
+      - opt/k8s/bin/kube-apiserver
+      - opt/k8s/bin/kube-controller-manager
+      - opt/k8s/bin/kube-scheduler
+    expired_at: 2027-01-15
+  - id: CVE-2026-56851
+    statement: "golang.org/x/text v0.39.0 (fixed in 0.41.0) in upstream release binaries: Denial of Service via out-of-bounds slice error in Nickname profile"
+    paths:
+      - opt/k8s/bin/kube-apiserver
+      - opt/k8s/bin/kube-controller-manager
+      - opt/k8s/bin/kube-scheduler
+      - opt/k8s/bin/kubectl
+      - usr/local/bin/kubectl
+    expired_at: 2027-01-15
+  - id: CVE-2026-56854
+    statement: "golang.org/x/crypto v0.53.0 (fixed in 0.55.0) in upstream release binaries: Authentication bypass due to unenforced source-address restrictions"
+    paths:
+      - opt/k8s/bin/kube-apiserver
+      - opt/k8s/bin/kube-controller-manager
+      - opt/k8s/bin/kube-scheduler
+    expired_at: 2027-01-15
+  - id: CVE-2026-78661
+    statement: "golang.org/x/net v0.56.0 (fixed in 0.62.0) in upstream release binaries: Denial of Service via crafted HTML input"
+    paths:
+      - opt/k8s/bin/etcd
+      - opt/k8s/bin/kube-apiserver
+      - opt/k8s/bin/kube-controller-manager
+      - opt/k8s/bin/kube-scheduler
+      - opt/k8s/bin/kubectl
+      - usr/local/bin/kubectl
+    expired_at: 2027-01-15
+  - id: CVE-2026-78669
+    statement: "golang.org/x/net v0.56.0 (fixed in 0.60.0) in upstream release binaries: Denial of Service via excessive HTTP/2 SETTINGS frames"
+    paths:
+      - opt/k8s/bin/kube-apiserver
+      - opt/k8s/bin/kube-controller-manager
+      - opt/k8s/bin/kube-scheduler
+      - opt/k8s/bin/kubectl
+      - usr/local/bin/kubectl
+    expired_at: 2027-01-15
+  - id: CVE-2026-84304
+    statement: "google.golang.org/grpc v1.79.3 (fixed in 1.83.1) in upstream release binaries: Denial of Service via HTTP/2 DATA Frame Fragmentation"
+    paths:
+      - opt/k8s/bin/kube-apiserver
+      - opt/k8s/bin/kube-controller-manager
+      - opt/k8s/bin/kube-scheduler
+    expired_at: 2027-01-15
+  - id: CVE-2026-84445
+    statement: "google.golang.org/grpc v1.79.3 (fixed in 1.82.2, 1.83.2, 1.84.0-dev.0.20260825144003-d5a41119e0e3, 1.85.0-dev.0.20260825072537-93e31b48545e) in upstream release binaries: Denial of Service via malformed RPC requests"
+    paths:
+      - opt/k8s/bin/kube-apiserver
+      - opt/k8s/bin/kube-controller-manager
+      - opt/k8s/bin/kube-scheduler
+    expired_at: 2027-01-15
+  - id: GHSA-hrxh-6v49-42gf
+    statement: "google.golang.org/grpc v1.79.3 (fixed in 1.82.1) in upstream release binaries: xDS RBAC and HTTP/2 Vulnerabilities"
+    paths:
+      - opt/k8s/bin/kube-apiserver
+      - opt/k8s/bin/kube-controller-manager
+      - opt/k8s/bin/kube-scheduler
+    expired_at: 2027-01-15

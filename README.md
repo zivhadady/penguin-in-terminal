@@ -5,7 +5,8 @@
 <h1 align="center">Penguin in Terminal</h1>
 
 <p align="center">
-  Learn <b>Linux, Git, AWS and Kubernetes</b> by typing real commands in a real, private terminal, right in your browser.
+  Learn <b>Linux, Git, AWS and Kubernetes</b> by typing real commands in a real, private terminal, right in your browser.<br>
+  Then fix production when it breaks: crash loops, full disks, runaway processes and bad Kubernetes releases.
 </p>
 
 <p align="center">
@@ -27,6 +28,7 @@ inspects what they actually did.
 |---|---|
 | 🖥️ **Real terminal** | A full Bash shell (xterm.js) in a private sandbox: no simulations, no multiple choice |
 | ✅ **Instant checks** | Every step is verified inside the sandbox; failures explain what's missing |
+| 🚨 **Real outages** | Incident lessons break things for real (crash loops, a full disk, CrashLoopBackOff, OOMKilled) for you to fix |
 | 🗺️ **Diagrams + live views** | Lesson diagrams, plus a Git commit timeline and file tree that redraw as you type |
 | ❓ **Explain any command** | Breaks a command into program, subcommands, flags, pipes and paths |
 | 🔒 **Secure by design** | One container per learner, no internet, non-root, read-only, strict limits ([security model](docs/security.md)) |
@@ -39,9 +41,13 @@ inspects what they actually did.
 | 🐧 **Linux Fundamentals** | Finding your way around · Pipes and text superpowers · Permissions and scripts |
 | 🌿 **Git** | Your first repository · Configuring Git · Branches and merging · Undoing mistakes · Resolving merge conflicts · Rebasing for a clean history |
 | ☁️ **AWS Cloud** | Storing files in S3 · IAM and least privilege · Firewalls with security groups |
-| ☸️ **Kubernetes** | *Coming soon* |
+| 🚨 **Incident Response** | The service that keeps crashing · Disk full at 3 a.m. · The runaway process · Kubernetes: CrashLoopBackOff · Kubernetes: roll back a bad release · Kubernetes: OOMKilled |
+| ☸️ **Kubernetes** | *Coming soon* (basics; the incident lessons already use a cluster) |
 
 AWS lessons run against a private, per-learner AWS simulator, so there's no real account and no bill.
+Kubernetes lessons get a private cluster of their own: a real Kubernetes API, scheduler and controllers
+([kwok](https://kwok.sigs.k8s.io)) with simulated nodes, so `kubectl get/describe/logs/rollout` behave
+like the real thing, while nothing deployed actually runs. Linux disaster lessons always start in a fresh sandbox.
 Every lesson is solved end-to-end by the test suite, which also proves each check **fails before**
 the step is done and **passes after**.
 
@@ -54,15 +60,15 @@ Requirements: **Podman** (or Docker) and `curl`. Node.js is only needed to run t
 ```
 
 Open <http://localhost:8080> and pick a lesson. The first `up` takes a few minutes, because it builds
-the sandbox image (Ubuntu, Git, AWS CLI) and pulls the AWS simulator. After that it starts in seconds.
+the sandbox image (Ubuntu, Git, AWS CLI, kubectl) and the Kubernetes simulator, and pulls the AWS simulator. After that it starts in seconds.
 
 | Command | What it does |
 |---|---|
 | `./scripts/local.sh up` | Build images and start the app (bound to `127.0.0.1` only) |
 | `./scripts/local.sh logs` | Follow the app logs |
 | `./scripts/local.sh down` | Stop the app and delete all learner sandboxes |
-| `./scripts/local.sh test` | Unit tests + end-to-end lesson tests |
-| `./scripts/local.sh scan` | Security scans: Gitleaks (secrets) + Trivy (dependencies, config, images) |
+| `./scripts/local.sh test` | Unit tests, end-to-end lesson tests and sandbox isolation tests |
+| `./scripts/local.sh scan` | Security scans: Gitleaks (secrets, incl. history), ShellCheck, Hadolint, Trivy (dependencies, config, images) |
 | `./scripts/local.sh sbom` | Generate CycloneDX SBOMs + vulnerability and license checks |
 
 ## How it works
@@ -74,6 +80,8 @@ flowchart LR
   E --> S1[pit-sbx-&lt;user&gt;<br/>learner sandbox<br/>no network]
   E --> S2[pit-sbx-&lt;user&gt;<br/>AWS lesson sandbox]
   S2 -- private internal network --> M[pit-aws-&lt;user&gt;<br/>moto AWS simulator]
+  E --> S3[pit-sbx-&lt;user&gt;<br/>Kubernetes lesson sandbox]
+  S3 -- private internal network --> K[pit-k8s-&lt;user&gt;<br/>kwok Kubernetes simulator]
   A --> P[(progress<br/>file / DynamoDB)]
 ```
 
@@ -81,7 +89,8 @@ flowchart LR
    lesson content), then runs `pit-app` with the container socket mounted so it can create sandboxes.
 2. **Open a lesson.** The app creates (or reuses) your sandbox `pit-sbx-<id>`: non-root, read-only,
    no network, with CPU, memory and process limits. Then it runs the lesson's `setup` script.
-   AWS lessons also start `pit-aws-<id>`, a simulator reachable only from your sandbox.
+   AWS lessons also start `pit-aws-<id>`, and Kubernetes lessons `pit-k8s-<id>`: simulators reachable
+   only from your sandbox. Lessons marked `fresh: true` (the Linux disasters) always get a new sandbox.
 3. **Type.** The terminal is a WebSocket (`/api/terminal`) piped to `bash -l` inside your sandbox.
 4. **Check my work.** The step's check script runs in your sandbox with a timeout. Exit code 0 is a
    pass and saves progress; anything else shows the script's hint.
@@ -93,11 +102,15 @@ flowchart LR
 
 Learners are untrusted and have a shell, so isolation is the core design concern:
 
-- One container per learner, **no network** (AWS lessons: an internal-only network to their own simulator)
+- One container per learner, **no network** (AWS/Kubernetes lessons: an internal-only network to their own simulator)
 - **Non-root**, all capabilities dropped, `no-new-privileges`, setuid bits stripped, **read-only** root
 - Memory (no swap), CPU, process and open-file limits; global cap on concurrent sandboxes
 - Strict CSP, origin checks on every API call and WebSocket, ALB + Cognito auth in AWS
 - In production, sandboxes run under **gVisor** so learner syscalls never reach the host kernel
+
+Every pull request **attacks real sandboxes** to prove this still holds: escaping to root, writing
+outside home, reaching the internet, the metadata service, the container socket or another
+learner's cluster, and a fork bomb.
 
 Full threat model: [docs/security.md](docs/security.md).
 
@@ -108,9 +121,10 @@ Every pull request is built and tested on GitHub-hosted runners:
 | Check | Tooling |
 |---|---|
 | Lint workflows | actionlint, zizmor |
-| Test, scan and SBOM | `npm audit`, unit tests, **e2e test of every lesson in real sandboxes**, Gitleaks, Trivy, SBOM checks |
+| Test, scan and SBOM | `npm audit`, unit tests, **e2e test of every lesson in real sandboxes**, **sandbox isolation tests** (escape attempts), Gitleaks (files + history), ShellCheck (incl. lesson scripts), Hadolint, Trivy, SBOM checks |
 | Static analysis | CodeQL (`security-extended`) for JavaScript and workflows |
 | Dependency review | Blocks new HIGH+ vulnerabilities and GPL/AGPL/SSPL licenses |
+| OpenSSF Scorecard | Weekly grade of the repo's own security practices |
 | Code review | Claude reviews the diff against [REVIEW.md](REVIEW.md) (optional, needs an API key) |
 
 **`main` is protected** by the ruleset in [`.github/rulesets/main.json`](.github/rulesets/main.json):
@@ -139,10 +153,12 @@ content/             all learning content: add lessons without touching code
   diagrams/            SVG diagrams used in lessons
   glossary.yaml        commands and flags for the Explain button
 sandbox/             the learner container image
+k8s-sim/             per-learner Kubernetes simulator (kwok + fault rules + simulated logs)
 scripts/             local.sh (run), scan.sh (scans), sbom.sh (SBOMs), github-ruleset.sh (main rule)
 .github/workflows/   CI, CodeQL, dependency review, code review, release
 .github/rulesets/    the main-branch ruleset
 docs/                security model, CI/CD
+.trivyignore.yaml    accepted vulnerability risks (path-scoped, each with a reason and expiry)
 REVIEW.md            code review checklist (people and the review bot)
 ```
 
@@ -155,7 +171,8 @@ id: git-example
 title: An example lesson
 summary: One sentence shown on the catalog.
 minutes: 10
-environment: basic            # or "aws" for a simulated AWS account
+environment: basic            # or "aws" (simulated AWS account) or "k8s" (simulated cluster)
+fresh: false                  # true = always start in a brand-new sandbox (for disaster scenarios)
 visual: { type: git, repo: ~/demo }   # optional live view (git or tree)
 setup: |                      # runs in the sandbox when the lesson starts
   mkdir -p ~/demo && cd ~/demo && git init -q
@@ -180,5 +197,6 @@ CI fails if any lesson has no end-to-end test.
 - [x] Local platform: Linux, Git and AWS tracks, diagrams, live views, command explainer
 - [x] Security scanning locally and in CI
 - [x] CI/CD: SBOMs, CodeQL, dependency review, code review, signed + attested images, protected `main`
+- [x] Incident Response track: Linux disasters and Kubernetes recovery on a per-learner simulated cluster
 - [ ] **AWS deployment with Terraform**: VPC, ALB + Cognito, WAF, EC2 with gVisor, ECR, DynamoDB
-- [ ] **Kubernetes track**: namespace-per-learner on k3s/EKS
+- [ ] **Kubernetes track** basics (Pods, Deployments, Services) on the simulator

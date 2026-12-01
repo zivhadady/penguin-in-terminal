@@ -1,0 +1,123 @@
+id: incident-runaway
+title: The runaway process
+summary: A job eats all the CPU, ignores polite requests to stop and keeps coming back. Use signals to stop it for good.
+minutes: 12
+fresh: true
+concepts: [top, ps, signals, kill, SIGTERM vs SIGKILL, parent processes]
+setup: |
+  rm -rf ~/srv/reports ~/answers && mkdir -p ~/srv/reports ~/answers && cd ~/srv/reports || exit 1
+  cat > crunch.sh <<'SH'
+  #!/bin/bash
+  # crunch: the nightly report job. A bug makes it spin forever, and it ignores SIGTERM.
+  log="$HOME/srv/reports/crunch.log"
+  trap 'echo "$(date "+%F %T") got SIGTERM - ignoring it, still crunching numbers" >> "$log"' TERM
+  echo "$(date '+%F %T') crunch started (pid $$)" >> "$log"
+  while :; do :; done
+  SH
+  cat > scheduler.sh <<'SH'
+  #!/bin/bash
+  # scheduler: makes sure crunch is always running. Restarts it 2 seconds after it exits.
+  log="$HOME/srv/reports/scheduler.log"
+  while :; do
+    "$HOME/srv/reports/crunch.sh" &
+    child=$!
+    echo "$(date '+%F %T') started crunch (pid $child)" >> "$log"
+    wait "$child"; code=$?
+    echo "$(date '+%F %T') crunch (pid $child) exited with status $code - restarting in 2s" >> "$log"
+    sleep 2
+  done
+  SH
+  chmod +x crunch.sh scheduler.sh
+  setsid nohup ./scheduler.sh >/dev/null 2>&1 </dev/null &
+  sleep 1
+intro: |
+  **14:20.** Everything on the server is suddenly slow. Commands take ages and the load is high.
+  Something is burning CPU.
+
+  The tools for this:
+  - `top`: a live view of processes, busiest first (press `q` to quit, `P` to sort by CPU).
+  - `ps`: a snapshot you can filter and sort, for example `ps -eo pid,ppid,pcpu,etime,args --sort=-pcpu`.
+  - `kill`: sends a **signal** to a process. Despite the name, it doesn't always kill.
+
+  | Signal | Number | Meaning |
+  |---|---|---|
+  | `SIGTERM` | 15 | "Please exit." The default for `kill`. Programs can clean up, or ignore it. |
+  | `SIGKILL` | 9 | The kernel ends the process immediately. It can't be caught or ignored. |
+  | `SIGINT` | 2 | What Ctrl+C sends. |
+steps:
+  - title: Find the CPU hog
+    body: |
+      ```
+      top
+      ps -eo pid,ppid,pcpu,etime,args --sort=-pcpu | head -n 5
+      ```
+      One process is using almost a whole CPU. Save its PID into `~/answers/hog.pid`.
+    hint: |
+      `ps -eo pid,pcpu,args --sort=-pcpu | head -n 3`. The top line is `crunch.sh`.
+      Or `pgrep -f crunch.sh > ~/answers/hog.pid`.
+    check:
+      script: |
+        f=~/answers/hog.pid
+        [ -s "$f" ] || { echo "Save the PID into ~/answers/hog.pid"; exit 1; }
+        pid=$(tr -d '[:space:]' < "$f")
+        [[ "$pid" =~ ^[0-9]+$ ]] || { echo "hog.pid should contain just a number."; exit 1; }
+        grep -q crunch.sh "/proc/$pid/cmdline" 2>/dev/null || { echo "Process $pid isn't the CPU hog (or it's no longer running). Look again with ps or top."; exit 1; }
+
+  - title: Ask nicely, then insist
+    body: |
+      Always try `SIGTERM` first: it lets a program save its work and clean up.
+
+      ```
+      kill $(cat ~/answers/hog.pid)
+      tail -n 2 ~/srv/reports/crunch.log
+      ```
+      It **ignores** you: the program catches SIGTERM and carries on. Time for SIGKILL, which
+      no program can ignore:
+
+      ```
+      kill -9 $(cat ~/answers/hog.pid)
+      ```
+      Now wait a few seconds and look again:
+
+      ```
+      tail -n 3 ~/srv/reports/scheduler.log
+      ps -eo pid,ppid,pcpu,args --sort=-pcpu | head -n 3
+      ```
+    hint: |
+      Send `kill PID` first (it shows up in crunch.log), then `kill -9 PID`. The scheduler logs
+      `exited with status 137` (128 + 9: killed by signal 9).
+    check:
+      script: |
+        grep -q 'got SIGTERM' ~/srv/reports/crunch.log 2>/dev/null || { echo "crunch.log shows no SIGTERM yet. Try the polite kill first."; exit 1; }
+        grep -q 'status 137' ~/srv/reports/scheduler.log 2>/dev/null || { echo "crunch hasn't been killed with SIGKILL yet (kill -9 PID)."; exit 1; }
+      success: "Status 137 = 128 + 9: killed by signal 9. But a new crunch just started..."
+
+  - title: Stop it coming back
+    body: |
+      Killing the process didn't stick: something **restarts** it. Every process has a parent
+      (its **PPID**). Find who keeps launching crunch:
+
+      ```
+      ps -eo pid,ppid,args | grep -v grep | grep -E 'crunch|scheduler'
+      ps -ef --forest | grep -v grep | grep -A1 scheduler
+      ```
+      Stop the parent first, then the child, so there's no one left to restart it. Make sure
+      nothing comes back after a few seconds.
+    hint: |
+      `pkill -f scheduler.sh` (it doesn't ignore SIGTERM), then `pkill -9 -f crunch.sh`.
+      Wait 3 seconds and check with `pgrep -af 'crunch|scheduler'`.
+    check:
+      timeoutSeconds: 10
+      script: |
+        for _ in 1 2 3 4; do
+          if pgrep -f '^([^ ]*/)?bash [^ ]*scheduler[.]sh$' >/dev/null; then echo "scheduler.sh is still running, and it will keep restarting crunch."; exit 1; fi
+          if pgrep -f '^([^ ]*/)?bash [^ ]*crunch[.]sh$' >/dev/null; then echo "crunch.sh is running (again?). Stop the scheduler first, then crunch."; exit 1; fi
+          sleep 1
+        done
+      success: "Quiet. The CPU is back to idle and nothing respawned."
+wrapup: |
+  - Find the hog: `top` or `ps --sort=-pcpu`.
+  - Escalate signals: **SIGTERM first** (clean shutdown), **SIGKILL** only when it's ignored.
+    Exit status `128 + N` means "killed by signal N": `137` is SIGKILL, `143` is SIGTERM.
+  - If it comes back, look **up**: the parent (PPID) or a supervisor (systemd, cron, Kubernetes)
+    is restarting it. Fix it there: stop or disable the job, not just the process.

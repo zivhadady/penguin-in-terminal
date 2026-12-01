@@ -1,0 +1,17 @@
+id: incidents
+title: Incident Response
+tagline: Keep calm and fix production
+color: "#ef4444"
+order: 5
+description: |
+  Production is on fire and you're on call. Each lesson breaks something for real: a service
+  stuck in a crash loop, a full disk, a runaway process, a Kubernetes release that panics or
+  runs out of memory. Find the cause from the evidence, fix it safely, and prove it's fixed.
+  Every Linux scenario gets its own fresh sandbox, so break things freely.
+lessons:
+  - incident-crashloop
+  - incident-disk-full
+  - incident-runaway
+  - incident-k8s-crashloop
+  - incident-k8s-rollback
+  - incident-k8s-oom

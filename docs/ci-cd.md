@@ -15,11 +15,12 @@ flowchart LR
 
 | Workflow | When | What it does |
 |---|---|---|
-| `ci.yml` | PRs, weekly, and called by `release.yml` | actionlint + zizmor; `npm audit`; unit tests; builds images; **e2e test solving every lesson**; gitleaks + Trivy scans (SARIF to Security tab); **SBOM generation + checks** |
+| `ci.yml` | PRs, weekly, and called by `release.yml` | actionlint + zizmor; `npm audit`; unit tests; builds images; **e2e test solving every lesson**; **sandbox isolation tests**; gitleaks (files + history), ShellCheck, Hadolint, Trivy (SARIF to Security tab); **SBOM generation + checks** |
 | `codeql.yml` | PRs, main, weekly | CodeQL static analysis (`security-extended`) of the JavaScript and the workflows |
+| `scorecard.yml` | main, weekly, branch-protection changes | OpenSSF Scorecard: grades the repo's security practices, results in the Security tab |
 | `dependency-review.yml` | PRs | Blocks new dependencies with HIGH+ vulnerabilities or GPL/AGPL/SSPL licenses, and shows OpenSSF Scorecards |
 | `code-review.yml` | PRs | Claude reviews the diff against [REVIEW.md](../REVIEW.md), with inline comments and a verdict |
-| `release.yml` | push to `main`, tags `v*.*.*` | Runs CI, then for each image: build → CVE gate → push to GHCR → cosign sign → SLSA provenance + SBOM attestations |
+| `release.yml` | push to `main`, tags `v*.*.*` | Runs CI, then for each image (`pit-app`, `pit-sandbox`, `pit-k8s`): build → CVE gate → push to GHCR → cosign sign → SLSA provenance + SBOM attestations |
 | `dependabot.yml` | weekly | Update PRs for npm, base images and pinned actions (7-day cooldown) |
 
 Every action is pinned to a full commit SHA, and every scanner image to an exact version.
@@ -33,12 +34,14 @@ Each workflow starts with `permissions: {}` and grants only what each job needs.
 |---|---|
 | `source.cdx.json` | npm dependency tree from `app/package-lock.json` |
 | `pit-app.cdx.json` | the app image: Alpine packages + `node_modules` |
-| `pit-sandbox.cdx.json` | the learner image: Ubuntu packages, Python libraries of the AWS CLI, ... |
+| `pit-sandbox.cdx.json` | the learner image: Ubuntu packages, Python libraries of the AWS CLI, kubectl, ... |
+| `pit-k8s.cdx.json` | the Kubernetes simulator: Alpine packages, kwok (built from source), Kubernetes and etcd binaries |
 
 Checks that fail the build:
 1. **Valid and complete**: the file is CycloneDX and has at least 20 named, versioned components.
    An empty SBOM would otherwise make every later check pass silently.
 2. **Vulnerabilities**: `trivy sbom` re-scans each SBOM for fixable HIGH/CRITICAL CVEs.
+   Accepted risks are listed in `.trivyignore.yaml` (path-scoped, with a reason and an expiry date).
 3. **Licenses**: npm dependencies with restricted/forbidden licenses (GPL, AGPL, ...) fail.
 
 All three checks were tested against deliberately bad inputs (a vulnerable `lodash`, an
@@ -69,14 +72,14 @@ cosign verify ghcr.io/OWNER/pit-app@sha256:... \
    `Lint workflows (actionlint + zizmor)`, `Test, scan and SBOM`,
    `Analyze (javascript-typescript)`, `Analyze (actions)`, `dependency-review`.
    Force pushes and deletion are blocked, and history must be linear.
-5. **Packages**: after the first release, set the `pit-app` and `pit-sandbox` packages'
+5. **Packages**: after the first release, set the `pit-app`, `pit-sandbox` and `pit-k8s` packages'
    visibility (public or private) under your profile → Packages.
 
 ## Run the same checks locally
 
 ```bash
 ./scripts/local.sh test    # unit + e2e
-./scripts/local.sh scan    # gitleaks + trivy (writes SARIF/JSON to reports/)
+./scripts/local.sh scan    # gitleaks, shellcheck, hadolint, trivy (writes SARIF/JSON to reports/)
 ./scripts/local.sh sbom    # SBOMs + vulnerability and license checks
 podman run --rm -v "$PWD:/repo:ro" -w /repo docker.io/rhysd/actionlint:1.7.12
 podman run --rm -v "$PWD:/repo:ro" ghcr.io/zizmorcore/zizmor:1.32.0 --offline /repo/.github/workflows

@@ -1,0 +1,139 @@
+id: incident-crashloop
+title: The service that keeps crashing
+summary: A service restarts every second. Read the logs, decode the exit code and fix the config.
+minutes: 12
+fresh: true
+concepts: [crash loop, exit codes, logs, ps, pgrep]
+setup: |
+  rm -rf ~/srv/payments ~/answers && mkdir -p ~/srv/payments ~/answers && cd ~/srv/payments || exit 1
+  printf '[server]\nport = 80800\nworkers = 4\n' > config.ini
+  cat > app.sh <<'SH'
+  #!/bin/bash
+  # payments: a (simulated) web service that reads config.ini and then serves forever.
+  cd "$(dirname "$0")"
+  echo "$(date '+%F %T') INFO  payments starting (pid $$)"
+  port=$(awk -F' *= *' '$1 == "port" { print $2 }' config.ini)
+  if ! [[ "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then
+    echo "$(date '+%F %T') FATAL invalid port '$port' in config.ini: must be 1-65535" >&2
+    exit 78   # EX_CONFIG: "configuration error" (see: man sysexits)
+  fi
+  echo "$(date '+%F %T') INFO  listening on :$port"
+  while :; do date +%s > health; sleep 1; done
+  SH
+  cat > supervisor.sh <<'SH'
+  #!/bin/bash
+  # Keeps payments running: whenever it exits, start it again (like systemd's Restart=always).
+  cd "$(dirname "$0")"
+  restarts=0
+  while :; do
+    ./app.sh >> app.log 2>&1 &
+    wait $!; code=$?
+    restarts=$((restarts + 1))
+    echo "$(date '+%F %T') payments exited with status $code - restart #$restarts in 1s" >> supervisor.log
+    sleep 1
+  done
+  SH
+  chmod +x app.sh supervisor.sh
+  setsid nohup ./supervisor.sh >/dev/null 2>&1 </dev/null &
+  sleep 2
+intro: |
+  **03:12. Your pager goes off:** *payments is down*. Somebody already tried turning it off
+  and on again. It didn't help.
+
+  The service lives in `~/srv/payments/`:
+
+  | File | What it is |
+  |---|---|
+  | `app.sh` | the service itself |
+  | `config.ini` | its configuration |
+  | `supervisor.sh` | restarts the service whenever it exits (like systemd's `Restart=always`) |
+  | `app.log`, `supervisor.log` | what they've been saying |
+
+  A supervisor that restarts a broken program over and over is a **crash loop**. Restarts
+  hide the problem rather than fix it: the same config hits the same bug every time.
+
+  ![A crash loop](diagram:incident-crashloop)
+
+  The incident routine for the rest of this track: **observe → find the cause → fix → verify.**
+steps:
+  - title: Observe the crash loop
+    body: |
+      First, look before you touch anything.
+
+      ```
+      ps -ef --forest | grep -v grep | grep payments
+      tail -n 5 ~/srv/payments/supervisor.log
+      ```
+      Run `ps` a few times: the `app.sh` process ID keeps changing. Every exit is logged with
+      its **exit status**. `0` means success; anything else is an error code chosen by the program.
+
+      Write the exit status that payments keeps dying with into `~/answers/exit-code.txt`.
+    hint: |
+      The last word before " - restart" in `supervisor.log`, for example:
+      `tail -n 1 ~/srv/payments/supervisor.log`, then `echo 78 > ~/answers/exit-code.txt`
+    check:
+      script: |
+        f=~/answers/exit-code.txt
+        [ -s "$f" ] || { echo "Write the exit status into ~/answers/exit-code.txt"; exit 1; }
+        [ "$(tr -d '[:space:]' < "$f")" = 78 ] || { echo "That's not the status in supervisor.log. Look for 'exited with status ...'."; exit 1; }
+      success: "Exit status 78 is EX_CONFIG in sysexits.h: the program is saying \"my configuration is wrong\"."
+
+  - title: Find the cause and fix it
+    body: |
+      The supervisor only knows *that* it died. The service's own log says *why*:
+
+      ```
+      tail -n 4 ~/srv/payments/app.log
+      cat ~/srv/payments/config.ini
+      ```
+      Fix `config.ini` so payments listens on port **8080**. Edit with `nano`, or in one go:
+
+      ```
+      sed -i 's/^port = .*/port = 8080/' ~/srv/payments/config.ini
+      ```
+      You don't need to restart anything: the supervisor starts it again within a second.
+    hint: |
+      `app.log` says `FATAL invalid port '80800'`. Change that line in `config.ini` to `port = 8080`.
+    check:
+      timeoutSeconds: 10
+      script: |
+        cd ~/srv/payments || exit 1
+        grep -Eq '^port *= *8080 *$' config.ini || { echo "config.ini still doesn't say port = 8080."; exit 1; }
+        for _ in 1 2 3 4 5 6; do
+          if [ -f health ] && [ $(( $(date +%s) - $(cat health) )) -le 2 ] && pgrep -f '^([^ ]*/)?bash [^ ]*app[.]sh$' >/dev/null; then exit 0; fi
+          sleep 1
+        done
+        echo "The config looks right, but payments isn't healthy yet. Is supervisor.sh still running? (ps -ef | grep payments)"; exit 1
+      success: "payments is listening on :8080. The fix was one line of config: restarts would never have found it."
+
+  - title: Verify it stays up
+    body: |
+      A fix isn't done until you've watched it hold. Check that the process ID **stops changing**
+      and that the restart counter stops climbing:
+
+      ```
+      pgrep -af app.sh
+      sleep 3; pgrep -af app.sh
+      tail -n 2 ~/srv/payments/supervisor.log
+      ```
+      Save the process ID of the running `app.sh` into `~/answers/payments.pid`.
+    hint: |
+      `pgrep -f app.sh > ~/answers/payments.pid`
+    check:
+      script: |
+        f=~/answers/payments.pid
+        [ -s "$f" ] || { echo "Save the PID into ~/answers/payments.pid"; exit 1; }
+        pid=$(tr -d '[:space:]' < "$f")
+        [[ "$pid" =~ ^[0-9]+$ ]] || { echo "payments.pid should contain just a number."; exit 1; }
+        grep -q 'app.sh' "/proc/$pid/cmdline" 2>/dev/null || { echo "Process $pid is not a running app.sh. Did it restart again?"; exit 1; }
+        up=$(ps -o etimes= -p "$pid" | tr -d ' ')
+        [ "${up:-0}" -ge 3 ] || { echo "Process $pid has only been up ${up}s. Wait a few seconds and check it's still the same one."; exit 1; }
+wrapup: |
+  You ran a real incident loop: **observe** (ps, supervisor log), **find the cause** (the
+  service's own log), **fix** (one line of config), **verify** (same PID, no more restarts).
+
+  Takeaways:
+  - A crash loop is a symptom. The cause is in the logs of the thing that crashes.
+  - Exit codes carry meaning: `1` generic error, `2` misuse / Go panic, `78` config error,
+    `126` not executable, `127` command not found, `128+N` killed by signal N (`137` = SIGKILL).
+  - Kubernetes does exactly the same thing at a bigger scale. You'll see it as **CrashLoopBackOff** later in this track.

@@ -1,6 +1,7 @@
 // End-to-end: solves every lesson inside a real sandbox and asserts that each
 // check fails before the step is done and passes after. Needs a container engine:
 //   E2E=1 CONTAINER_SOCKET=/run/user/$(id -u)/podman/podman.sock node --test test/
+// Add E2E_ONLY=<regex> to run only matching lesson ids.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { config } from '../src/config.js';
@@ -66,6 +67,37 @@ const SOLUTIONS = {
     `echo '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::penguin-notes/*"}]}' > p.json && aws iam create-policy --policy-name ReadPenguinNotes --policy-document file://p.json`,
     `aws iam attach-user-policy --user-name deploy-bot --policy-arn $(aws iam list-policies --scope Local --query "Policies[?PolicyName=='ReadPenguinNotes'].Arn" --output text)`,
   ],
+  // Patterns like '[c]runch.sh' stop pgrep/pkill -f from matching this bash -c command line itself.
+  'incident-crashloop': [
+    'tail -n 1 ~/srv/payments/supervisor.log | grep -o "status [0-9]*" | cut -d" " -f2 > ~/answers/exit-code.txt',
+    "sed -i 's/^port = .*/port = 8080/' ~/srv/payments/config.ini && sleep 2",
+    "sleep 3 && pgrep -f '[.]/app.sh' > ~/answers/payments.pid",
+  ],
+  'incident-disk-full': [
+    'rm ~/srv/web/cache/old/*.tmp',
+    ": > /proc/$(pgrep -f '[s]rv/web/server.sh')/fd/3",
+    `printf '#!/bin/bash\nused=$(df --output=pcent ~ | tail -n 1 | tr -dc 0-9)\nif [ "$used" -gt 80 ]; then echo ALERT; exit 1; fi\necho OK\n' > ~/srv/web/disk-alert.sh && chmod +x ~/srv/web/disk-alert.sh`,
+  ],
+  'incident-runaway': [
+    "pgrep -f '[c]runch.sh' > ~/answers/hog.pid",
+    'pid=$(cat ~/answers/hog.pid); kill $pid; sleep 0.5; kill -9 $pid; sleep 0.5',
+    "pkill -f '[s]cheduler.sh'; sleep 0.3; pkill -9 -f '[c]runch.sh'; sleep 0.5",
+  ],
+  'incident-k8s-crashloop': [
+    'mkdir -p ~/answers && kubectl logs deploy/orders --previous | grep -o "variable [A-Z_]*" | cut -d" " -f2 > ~/answers/missing.txt',
+    'kubectl set env deployment/orders --from=configmap/orders-config && kubectl rollout status deployment/orders --timeout=15s',
+    'sleep 2 && kubectl logs deploy/orders > ~/answers/orders.log',
+  ],
+  'incident-k8s-rollback': [
+    "mkdir -p ~/answers && kubectl get deploy shop-api -o jsonpath='{.spec.template.spec.containers[0].image}' | cut -d: -f2 > ~/answers/bad-version.txt",
+    'kubectl rollout undo deployment/shop-api && kubectl rollout status deployment/shop-api --timeout=15s',
+    'kubectl annotate deployment/shop-api --overwrite kubernetes.io/change-cause="rollback to 1.9.3: 2.0.0 panics in pricing engine"',
+  ],
+  'incident-k8s-oom': [
+    `mkdir -p ~/answers && kubectl get pods -l app=reports -o jsonpath='{.items[0].status.containerStatuses[0].lastState.terminated.exitCode}' > ~/answers/exit-code.txt`,
+    'kubectl set resources deployment/reports --limits=memory=256Mi && kubectl rollout status deployment/reports --timeout=15s',
+    'kubectl set resources deployment/reports --requests=memory=200Mi && kubectl rollout status deployment/reports --timeout=15s',
+  ],
   'aws-security-groups': [
     'aws ec2 create-security-group --group-name web-sg --description web --vpc-id $(aws ec2 describe-vpcs --filters Name=is-default,Values=true --query "Vpcs[0].VpcId" --output text)',
     'aws ec2 authorize-security-group-ingress --group-id $(aws ec2 describe-security-groups --filters Name=group-name,Values=web-sg --query "SecurityGroups[0].GroupId" --output text) --protocol tcp --port 443 --cidr 0.0.0.0/0',
@@ -80,19 +112,21 @@ test('every lesson is solvable and every check is meaningful', { skip: !process.
   const sandboxes = new SandboxManager(config.sandbox, silent);
   await sandboxes.init();
   try {
+    // E2E_ONLY=<regex> runs a subset, e.g. E2E_ONLY=incident-k8s
+    const only = process.env.E2E_ONLY ? new RegExp(process.env.E2E_ONLY) : null;
     for (const [id, lesson] of catalog.lessons) {
-      await t.test(id, async () => {
+      await t.test(id, { skip: Boolean(only && !only.test(id)) }, async () => {
         const steps = SOLUTIONS[id];
         assert.ok(steps, `add solutions for ${id} to this test`);
         assert.equal(steps.length, lesson.steps.length, `solution count for ${id}`);
         await sandboxes.destroy('e2e');
-        const rec = await sandboxes.ensure('e2e', lesson.environment);
+        const rec = await sandboxes.ensure('e2e', lesson.environment, { freshFor: lesson.fresh ? lesson.id : null });
         if (lesson.setup) {
           const r = await sandboxes.run(rec, lesson.setup, { timeoutMs: 30_000 });
           assert.equal(r.exitCode, 0, `setup failed: ${r.stderr}`);
         }
         for (const [i, step] of lesson.steps.entries()) {
-          const opts = { timeoutMs: lesson.environment === 'aws' ? 25_000 : 5_000 };
+          const opts = { timeoutMs: (step.check.timeoutSeconds ?? (lesson.environment === 'basic' ? 5 : 25)) * 1000 };
           const before = await sandboxes.run(rec, step.check.script, opts);
           assert.notEqual(before.exitCode, 0, `step ${i + 1} "${step.title}" passes before doing anything`);
           assert.ok(before.stdout.trim() || step.check.failure, `step ${i + 1} gives no failure guidance`);

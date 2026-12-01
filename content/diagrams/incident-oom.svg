@@ -1,0 +1,14 @@
+<svg class="dg" viewBox="0 0 640 190" xmlns="http://www.w3.org/2000/svg">
+  <rect class="box" x="40" y="30" width="420" height="40" rx="6"/>
+  <rect class="bad" x="40" y="30" width="62" height="40" rx="6" opacity=".85"/>
+  <path d="M102 20 V82" class="ln bad-s"/>
+  <text class="s mono" x="102" y="98" text-anchor="middle">limit 64Mi</text>
+  <path d="M215 20 V82" class="ln" stroke-dasharray="4 4"/>
+  <text class="s mono" x="215" y="98" text-anchor="middle">needs ~180Mi</text>
+  <path d="M290 20 V82" class="ln ok-s"/>
+  <text class="s mono" x="290" y="98" text-anchor="middle">new limit 256Mi</text>
+  <text class="s" x="480" y="55">memory</text>
+  <text class="t" x="320" y="128" text-anchor="middle">Over the limit, the kernel's OOM killer sends SIGKILL (signal 9).</text>
+  <text class="t mono" x="320" y="154" text-anchor="middle">exit code 137 = 128 + 9</text>
+  <text class="s" x="320" y="178" text-anchor="middle">No warning, no log line: the process just disappears. Look at Last State in kubectl describe.</text>
+</svg>

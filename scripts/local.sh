@@ -15,6 +15,7 @@ ENGINE="${ENGINE:-$(command -v podman >/dev/null && echo podman || echo docker)}
 PORT="${PORT:-8080}"
 APP_IMAGE=localhost/pit-app:latest
 SANDBOX_IMAGE=localhost/pit-sandbox:latest
+K8S_SIM_IMAGE=localhost/pit-k8s:latest
 AWS_MOCK_IMAGE=docker.io/motoserver/moto:5.1.4
 
 socket() {
@@ -33,6 +34,8 @@ socket() {
 build() {
   echo "==> Building sandbox image"
   "$ENGINE" build ${FMT:-} -t "$SANDBOX_IMAGE" -f sandbox/Containerfile sandbox
+  echo "==> Building Kubernetes simulator image"
+  "$ENGINE" build ${FMT:-} -t "$K8S_SIM_IMAGE" -f k8s-sim/Containerfile k8s-sim
   echo "==> Building app image"
   "$ENGINE" build ${FMT:-} -t "$APP_IMAGE" -f app/Containerfile .
   echo "==> Pulling AWS simulator image"
@@ -63,6 +66,7 @@ up() {
     -e PUBLIC_ORIGIN="http://localhost:${PORT}" \
     -e SANDBOX_IMAGE="$SANDBOX_IMAGE" \
     -e AWS_MOCK_IMAGE="$AWS_MOCK_IMAGE" \
+    -e K8S_SIM_IMAGE="$K8S_SIM_IMAGE" \
     "${extra[@]}" \
     "$APP_IMAGE" >/dev/null
   for _ in $(seq 30); do

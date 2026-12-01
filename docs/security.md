@@ -19,16 +19,28 @@ This document lists what we protect, how, and what's still on the roadmap.
 ### Sandbox containers (`app/src/sandbox.js`)
 - **One container per learner**, labelled and named by an opaque hash of their user id.
 - **No network** for Linux/Git lessons (`--network none`).
-- AWS lessons get a **private internal network** (`Internal: true`) shared only with that
-  learner's AWS simulator. No route to the internet, the host or other learners.
+- AWS and Kubernetes lessons get a **private internal network** (`Internal: true`) shared only
+  with that learner's simulator. No route to the internet, the host or other learners.
 - **Non-root** user (uid 1000), **all capabilities dropped**, `no-new-privileges`, and every
   setuid/setgid bit stripped from the image at build time.
 - **Read-only root filesystem**; only `$HOME` (256 MB) and `/tmp` (64 MB) are writable tmpfs.
 - **Limits**: 512 MB memory (no swap), 1 CPU, 256 processes, 1024 open files.
 - **Reaping**: sandboxes are deleted after 30 min idle or 2 h total; orphans are removed on startup.
+- **Fresh sandboxes for disaster lessons** (`fresh: true`): lessons that fill the disk or start
+  runaway processes get a sandbox of their own, and the next lesson gets a clean one again.
 - **Global cap** on concurrent sandboxes (`SANDBOX_MAX_TOTAL`) to protect the host.
 - Production: run sandboxes under **gVisor** (`SANDBOX_RUNTIME=runsc`) so learner syscalls
   hit a user-space kernel instead of the host kernel.
+
+### Simulators (`pit-aws-<id>`, `pit-k8s-<id>`)
+- One per learner, on that learner's internal network only, created and deleted with the sandbox.
+- All capabilities dropped, `no-new-privileges`, memory/CPU/PID limits.
+- **Kubernetes** (`k8s-sim/`) is [kwok](https://kwok.sigs.k8s.io): a real API server, etcd,
+  controller-manager and scheduler with **simulated** nodes. Nothing a learner deploys ever runs,
+  so a pod spec can't escape, mine crypto or reach the network. It runs as a **non-root** user.
+  The learner is admin of their own cluster on purpose, so the worst they can do is break that cluster.
+  (kwok's `Logs` objects can point `kubectl logs` at any file in the simulator container. It
+  holds only that cluster's own state.)
 
 ### Web application (`app/src/server.js`, `app/src/auth.js`)
 - **Authentication** in AWS via ALB + Cognito. The app verifies the ALB's ES256-signed
@@ -44,16 +56,29 @@ This document lists what we protect, how, and what's still on the roadmap.
 - App container runs **read-only**, non-root, all capabilities dropped, no npm in the image.
 
 ### Supply chain and scanning (`scripts/scan.sh`, `.github/workflows/ci.yml`)
-- **Gitleaks**: hard-coded secrets.
+- **Gitleaks**: hard-coded secrets in the files **and in every commit** of the git history.
+- **ShellCheck**: bugs in shell scripts, including every lesson's setup and check script
+  (they run inside sandboxes, so a broken `cd` before an `rm -rf` matters).
+- **Hadolint**: Containerfile best practices (for example `pipefail`, so a failed checksum
+  download can't slip through). Settings and reasons: `.hadolint.yaml`, `.shellcheckrc`.
 - **Trivy fs**: vulnerable npm dependencies and secrets in files.
 - **Trivy config**: misconfigurations in Containerfiles and Terraform.
-- **Trivy image**: OS and library CVEs in both images.
-- **SBOMs** (CycloneDX) for the source and both images, re-scanned for CVEs, plus an npm
+- **Trivy image**: OS and library CVEs in every image (app, sandbox, Kubernetes simulator).
+  Accepted risks live in `.trivyignore.yaml`: each entry is scoped to exact file paths, gives a
+  reason, and **expires**, after which CI fails until someone re-checks it.
+- **SBOMs** (CycloneDX) for the source and every image, re-scanned for CVEs, plus an npm
   license policy (`scripts/sbom.sh`).
 - **CodeQL** static analysis, **dependency review** on PRs, `npm audit`, and
   **actionlint + zizmor** for the workflows themselves.
 - Released images are **signed** (cosign, keyless) and carry **SLSA provenance** and **SBOM**
   attestations. See [ci-cd.md](ci-cd.md).
+- **Sandbox isolation tests** (`app/test/security.e2e.test.js`) attack real sandboxes on every
+  PR: non-root, zero capabilities, `no-new-privileges`, no setuid binaries, read-only root, no
+  network or metadata service, no container socket, memory/PID/disk/file limits, a fork bomb,
+  and that one learner can't reach another learner's Kubernetes cluster. They also inspect how
+  every sandbox and simulator container was created (no privileged mode, host mounts or host network).
+- **OpenSSF Scorecard** grades the repository's own practices weekly (branch protection, pinned
+  dependencies, token permissions, signed releases).
 - Runs locally, on every PR and release, and **weekly** for new CVEs.
   Scanner images and GitHub Actions are pinned (actions by commit SHA).
 

@@ -45,6 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # full history, so gitleaks can scan every commit
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -62,11 +63,11 @@ jobs:
 
       - name: Build images
         run: ./scripts/local.sh build
-      - name: End-to-end tests (solve every lesson in a real sandbox)
+      - name: End-to-end tests (solve every lesson; try to break out of the sandboxes)
         run: E2E=1 CONTAINER_SOCKET=/var/run/docker.sock node --test test/
         working-directory: app
 
-      - name: Security scans (gitleaks, trivy fs/config/image)
+      - name: Security scans (gitleaks files + history, shellcheck, hadolint, trivy fs/config/image)
         id: scan
         run: ./scripts/scan.sh
       - name: SBOM generation and checks (vulnerabilities, licenses)
@@ -82,6 +83,12 @@ jobs:
         with:
           sarif_file: reports/gitleaks.sarif
           category: gitleaks
+      - name: Upload gitleaks history results
+        if: always() && hashFiles('reports/gitleaks-history.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: reports/gitleaks-history.sarif
+          category: gitleaks-history
       - name: Upload trivy fs results
         if: always() && hashFiles('reports/trivy-fs.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
@@ -106,6 +113,12 @@ jobs:
         with:
           sarif_file: reports/trivy-image-pit-sandbox.sarif
           category: trivy-image-sandbox
+      - name: Upload trivy Kubernetes simulator image results
+        if: always() && hashFiles('reports/trivy-image-pit-k8s.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: reports/trivy-image-pit-k8s.sarif
+          category: trivy-image-k8s
 
       - name: Upload reports and SBOMs
         if: always()

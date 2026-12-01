@@ -6,7 +6,8 @@ Ordered by how much damage a miss can do.
 ## 1. Sandbox isolation - blocking
 Learners are untrusted and have a shell. Any change to `app/src/sandbox.js`,
 `sandbox/Containerfile` or how containers are created must keep **all** of these:
-- No network for `basic` lessons; AWS lessons only on an `Internal: true` per-learner network.
+- No network for `basic` lessons; AWS and Kubernetes lessons only on an `Internal: true` per-learner
+  network. Simulators (`pit-aws`, `pit-k8s`) keep `CapDrop: ALL`, `no-new-privileges` and limits.
 - Non-root user, `CapDrop: ALL`, `no-new-privileges`, read-only root, tmpfs size limits.
 - Memory (no swap), CPU, PID and open-file limits.
 - No host paths mounted into a sandbox, ever. No `Privileged`, no extra capabilities, no

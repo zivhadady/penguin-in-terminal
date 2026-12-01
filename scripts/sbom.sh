@@ -6,7 +6,8 @@
 # Produces CycloneDX JSON in ./reports/sbom/ for:
 #   - source.cdx.json        the repository (npm dependencies from package-lock.json)
 #   - pit-app.cdx.json       the app image (Alpine packages + node_modules)
-#   - pit-sandbox.cdx.json   the learner sandbox image (Ubuntu packages, AWS CLI, ...)
+#   - pit-sandbox.cdx.json   the learner sandbox image (Ubuntu packages, AWS CLI, kubectl, ...)
+#   - pit-k8s.cdx.json       the Kubernetes simulator image (kwok, Kubernetes binaries)
 #
 # Checks:
 #   1. Each SBOM is valid and non-empty (a broken SBOM silently hides everything).
@@ -14,7 +15,7 @@
 #   3. Licenses: npm dependencies must not use copyleft licenses Trivy classes as
 #      restricted/forbidden (e.g. AGPL, GPL), which would affect how we can ship the app.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 source scripts/tools.sh
 
 SEVERITY="${SEVERITY:-HIGH,CRITICAL}"
@@ -45,7 +46,7 @@ trivy fs --format cyclonedx --output /reports/sbom/source.cdx.json --skip-dirs r
 validate reports/sbom/source.cdx.json 20
 check $? "source SBOM generated"
 
-for img in "$APP_IMAGE" "$SANDBOX_IMAGE"; do
+for img in "$APP_IMAGE" "$SANDBOX_IMAGE" "$K8S_SIM_IMAGE"; do
   name="$(image_name "$img")"
   step "SBOM: image $img"
   if ! export_image "$img"; then
@@ -60,7 +61,7 @@ done
 step "Vulnerabilities in every SBOM (trivy sbom)"
 for f in reports/sbom/*.cdx.json; do
   echo "  scanning ${f##*/}"
-  trivy sbom --severity "$SEVERITY" --ignore-unfixed --exit-code 1 --quiet --format table "/${f}" | grep -E 'Total: [1-9]' || true
+  trivy sbom --severity "$SEVERITY" --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1 --quiet --format table "/${f}" | grep -E 'Total: [1-9]' || true
   check "${PIPESTATUS[0]}" "vulnerabilities: ${f##*/}"
 done
 

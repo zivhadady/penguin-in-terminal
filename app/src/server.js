@@ -106,7 +106,7 @@ export async function buildServer({ sandboxes, catalog, store, logger = true } =
   app.post('/api/lessons/:id/start', { config: { rateLimit: { max: 15, timeWindow: '1 minute' } } }, async (req, reply) => {
     const lesson = lessonOr404(req.params.id, reply);
     if (!lesson) return;
-    const rec = await sandboxes.ensure(req.user.id, lesson.environment);
+    const rec = await sandboxes.ensure(req.user.id, lesson.environment, { freshFor: lesson.fresh ? lesson.id : null });
     if (lesson.setup && !rec.setupDone.has(lesson.id)) {
       const res = await sandboxes.run(rec, lesson.setup, { timeoutMs: 30_000 });
       if (res.exitCode !== 0) {
@@ -125,12 +125,12 @@ export async function buildServer({ sandboxes, catalog, store, logger = true } =
     const step = lesson.steps[index];
     if (!step) return reply.code(404).send({ error: 'Step not found' });
     const rec = sandboxes.get(req.user.id);
-    if (!rec || rec.environment !== lesson.environment) {
+    if (!rec || rec.environment !== lesson.environment || (lesson.fresh && rec.freshFor !== lesson.id)) {
       return reply.code(409).send({ error: 'Your sandbox is not running. Press "Start sandbox" first.' });
     }
     sandboxes.touch(req.user.id);
-    // AWS CLI calls take ~1s each, so cloud checks get a longer budget.
-    const timeoutMs = (step.check.timeoutSeconds ?? (lesson.environment === 'aws' ? 25 : 0)) * 1000 || config.sandbox.checkTimeoutMs;
+    // AWS CLI and kubectl calls are slower than local commands, so those checks get a longer budget.
+    const timeoutMs = (step.check.timeoutSeconds ?? (lesson.environment === 'basic' ? 0 : 25)) * 1000 || config.sandbox.checkTimeoutMs;
     const res = await sandboxes.run(rec, step.check.script, { timeoutMs });
     if (res.exitCode === 124 || res.exitCode === 137) {
       return { passed: false, message: 'The check took too long to run. Is a command still running in your sandbox? Try again in a moment.' };

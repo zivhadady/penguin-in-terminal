@@ -1,0 +1,141 @@
+id: incident-k8s-crashloop
+title: "Kubernetes: CrashLoopBackOff"
+summary: Pods keep crashing after a deploy. Read the panic in the logs and fix the missing configuration.
+minutes: 15
+environment: k8s
+concepts: [kubectl get, describe, logs --previous, CrashLoopBackOff, ConfigMaps, set env]
+setup: |
+  kubectl delete namespace orders --ignore-not-found --wait=true >/dev/null
+  kubectl create namespace orders >/dev/null
+  kubectl config set-context --current --namespace=orders >/dev/null
+  kubectl apply -n orders -f - >/dev/null <<'YAML'
+  apiVersion: v1
+  kind: ConfigMap
+  metadata: { name: orders-config }
+  data:
+    DATABASE_URL: postgres://orders@orders-db.shop.svc:5432/orders
+    QUEUE_NAME: new-orders
+  ---
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: { name: orders, labels: { app: orders } }
+  spec:
+    replicas: 2
+    selector: { matchLabels: { app: orders } }
+    template:
+      metadata: { labels: { app: orders } }
+      spec:
+        containers:
+        - name: orders
+          image: registry.local/orders:1.3.0
+          env:
+          - { name: LOG_LEVEL, value: info }
+  YAML
+  # Wait until the pods crash-loop and the simulator has attached their logs.
+  for _ in $(seq 40); do
+    crashing=$(kubectl get pods -n orders --no-headers 2>/dev/null | awk '/CrashLoopBackOff/ {print $1}')
+    logged=0
+    for p in $crashing; do kubectl logs -n orders "$p" --previous 2>/dev/null | grep -q . && logged=$((logged + 1)); done
+    [ "$logged" -ge 2 ] && exit 0
+    sleep 0.5
+  done
+  echo "pods did not reach CrashLoopBackOff"; exit 1
+intro: |
+  **09:41.** The `orders` service was redeployed after a "small cleanup" of its manifest.
+  Since then, no orders are being processed.
+
+  You have `kubectl` access to the cluster. Your current namespace is already set to `orders`.
+  (The cluster is simulated: the control plane, scheduling, rollouts and events are real
+  Kubernetes, but the containers are simulated, so nothing actually runs.)
+
+  When a container keeps exiting, Kubernetes restarts it with a growing delay
+  (10s, 20s, 40s … up to 5 minutes). That waiting state is **CrashLoopBackOff**.
+
+  ![A crash loop](diagram:incident-crashloop)
+
+  The triage ladder, from broad to specific:
+
+  | Command | Tells you |
+  |---|---|
+  | `kubectl get pods` | which pods are unhappy, how many restarts |
+  | `kubectl describe pod NAME` | state, last exit code, events |
+  | `kubectl logs NAME` | what the program printed |
+  | `kubectl logs NAME --previous` | the output of the attempt that crashed |
+steps:
+  - title: Triage
+    body: |
+      ```
+      kubectl get pods
+      kubectl describe pod -l app=orders | grep -A6 'State:'
+      kubectl logs deploy/orders --previous
+      ```
+      The application **panicked** at startup. Read its last words. Which environment variable
+      is missing? Write its name into `~/answers/missing.txt`.
+    hint: |
+      The log says `panic: required environment variable DATABASE_URL is not set`.
+      `mkdir -p ~/answers && echo DATABASE_URL > ~/answers/missing.txt`
+    check:
+      script: |
+        f=~/answers/missing.txt
+        [ -s "$f" ] || { echo "Write the variable name into ~/answers/missing.txt"; exit 1; }
+        [ "$(tr -d '[:space:]' < "$f")" = DATABASE_URL ] || { echo "That's not the variable the panic message mentions. Check kubectl logs deploy/orders --previous"; exit 1; }
+
+  - title: Fix the deployment
+    body: |
+      The value isn't lost: it lives in a **ConfigMap**, a Kubernetes object that holds settings.
+
+      ```
+      kubectl get configmap orders-config -o yaml
+      ```
+      The cleanup removed the line that loaded it. Inject the ConfigMap's values into the
+      deployment as environment variables:
+
+      ```
+      kubectl set env deployment/orders --from=configmap/orders-config
+      ```
+      This changes the pod template, so Kubernetes **rolls out** new pods. Watch it:
+
+      ```
+      kubectl rollout status deployment/orders
+      kubectl get pods
+      ```
+    hint: |
+      `kubectl set env deployment/orders --from=configmap/orders-config`, then
+      `kubectl rollout status deployment/orders`.
+    check:
+      script: |
+        ns=orders
+        envs=$(kubectl get deploy orders -n $ns -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.valueFrom.configMapKeyRef.name}{"\n"}{end}{range .spec.template.spec.containers[0].envFrom[*]}from={.configMapRef.name}{"\n"}{end}')
+        echo "$envs" | grep -Eq '^(DATABASE_URL=orders-config|from=orders-config)$' || {
+          if kubectl get deploy orders -n $ns -o jsonpath='{.spec.template.spec.containers[0].env[*].name}' | grep -qw DATABASE_URL; then
+            echo "DATABASE_URL is set by hand. Load it from the orders-config ConfigMap instead, so there's one source of truth."
+          else
+            echo "The deployment still doesn't get DATABASE_URL. Use kubectl set env ... --from=configmap/orders-config"
+          fi; exit 1; }
+        kubectl rollout status deploy/orders -n $ns --timeout=15s >/dev/null 2>&1 || { echo "The rollout hasn't finished. Check kubectl get pods."; exit 1; }
+        bad=$(kubectl get pods -n $ns --no-headers | grep -v ' Running ' | grep -vc Terminating)
+        [ "$bad" -eq 0 ] || { echo "Some pods are still not Running."; exit 1; }
+      success: "New pods are Running and Ready. The rollout replaced every crashing pod."
+
+  - title: Prove it works
+    body: |
+      A green status only means the process is alive. Check that it actually **does its job**:
+
+      ```
+      kubectl logs deploy/orders
+      ```
+      Save that log into `~/answers/orders.log` as evidence for the incident report.
+    hint: |
+      `kubectl logs deploy/orders > ~/answers/orders.log`
+    check:
+      script: |
+        f=~/answers/orders.log
+        [ -s "$f" ] || { echo "Save the logs into ~/answers/orders.log"; exit 1; }
+        grep -q 'connected to database' "$f" || { echo "That log doesn't show a database connection. Is it from the new, healthy pods?"; exit 1; }
+        grep -q panic "$f" && { echo "That's the old, crashing log. Fetch the logs again from the new pods."; exit 1; }
+        exit 0
+wrapup: |
+  - **CrashLoopBackOff** means "it keeps dying". It's a symptom, not a cause.
+  - Triage ladder: `get pods` → `describe` (exit code, events) → `logs --previous` (last words).
+  - Configuration belongs in ConfigMaps (and passwords in Secrets), loaded with `envFrom`, so a
+    manifest cleanup can't silently drop it. Code review would have caught this one.

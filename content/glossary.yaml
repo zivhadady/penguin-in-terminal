@@ -240,3 +240,103 @@ commands:
           create-security-group: { summary: "Create a new firewall (deny-all by default)." }
           authorize-security-group-ingress: { summary: "Add a rule allowing inbound traffic." }
           revoke-security-group-ingress: { summary: "Remove an inbound rule." }
+  # --- troubleshooting (Incident Response track) ---
+  ":": { summary: "Does nothing and succeeds. ': > file' empties a file without deleting it." }
+  sed:
+    summary: "Stream editor: edit text with patterns, e.g. s/old/new/ replaces text."
+    flags: { -i: "Edit the file in place instead of printing the result.", -n: "Only print lines you ask for." }
+  find:
+    summary: "Search for files by name, type, size or age."
+    args: ["where to start searching"]
+  sleep: { summary: "Wait for the given number of seconds.", args: ["seconds"] }
+  df:
+    summary: "Disk free: how full each filesystem is, as the filesystem counts it."
+    flags:
+      -h: "Human-readable sizes (K, M, G)."
+      --output: { desc: "Choose columns, e.g. pcent for just the percentage.", value: true }
+    args: ["a path: show the filesystem it lives on"]
+  du:
+    summary: "Disk usage: walk directories and add up the sizes of the files in them."
+    flags:
+      -s: "Summarize: one total per argument."
+      -h: "Human-readable sizes (K, M, G)."
+  lsof:
+    summary: "List open files: which process has which file, socket or pipe open."
+    flags:
+      +L1: "Only files with fewer than 1 link: deleted but still open."
+      -p: { desc: "Only this process ID.", value: true }
+  ps:
+    summary: "Snapshot of running processes."
+    flags:
+      -e: "Every process, not just yours."
+      -f: "Full format: user, PID, parent PID, start time, command."
+      -o: { desc: "Choose the columns, e.g. pid,ppid,pcpu,args.", value: true }
+      --sort: { desc: "Sort by a column; a leading - means biggest first.", value: true }
+      --forest: "Draw parent/child relationships as a tree."
+  top: { summary: "Live view of the busiest processes. Press P to sort by CPU, M by memory, q to quit." }
+  pgrep:
+    summary: "Find process IDs by name."
+    flags: { -f: "Match against the full command line, not just the program name.", -a: "Show the command line too." }
+  pkill:
+    summary: "Send a signal to processes by name (SIGTERM unless you say otherwise)."
+    flags: { -f: "Match against the full command line.", "-9": "Send SIGKILL instead of SIGTERM." }
+  kill:
+    summary: "Send a signal to a process ID. Default is SIGTERM (15): \"please exit\"."
+    flags:
+      "-9": "SIGKILL: the kernel stops the process immediately. It can't be caught or ignored."
+      "-15": "SIGTERM: ask the process to exit cleanly (the default)."
+    args: ["process ID"]
+  setsid: { summary: "Run a program in a new session, detached from your terminal." }
+  nohup: { summary: "Run a program that keeps going after you log out (ignores the hang-up signal)." }
+  kubectl:
+    summary: "The Kubernetes command-line tool. Format: kubectl <verb> <resource> [name] [options]."
+    flags:
+      -n: { desc: "Namespace to work in.", value: true }
+      --namespace: { desc: "Namespace to work in.", value: true }
+      -l: { desc: "Label selector, e.g. app=orders: only matching objects.", value: true }
+      -o: { desc: "Output format: wide, yaml, json, name, or jsonpath=...", value: true }
+      -A: "All namespaces."
+      --timeout: { desc: "Give up waiting after this long, e.g. 30s.", value: true }
+    subcommands:
+      get: { summary: "List objects and their status (pods, deployments, rs, nodes, ...)." }
+      describe: { summary: "Everything about an object: spec, state, last exit code and recent events." }
+      logs:
+        summary: "Print a container's output."
+        flags:
+          --previous: "Logs of the previous, crashed attempt (also -p)."
+          -p: "Logs of the previous, crashed attempt."
+          -f: "Keep following new output."
+          -c: { desc: "Which container, when a pod has several.", value: true }
+      apply: { summary: "Create or update objects from YAML.", flags: { -f: { desc: "File (or - for standard input).", value: true } } }
+      create: { summary: "Create an object, e.g. kubectl create namespace NAME." }
+      delete: { summary: "Delete objects." }
+      annotate:
+        summary: "Add or change an annotation (a note attached to an object)."
+        flags: { --overwrite: "Replace the value if the annotation already exists." }
+      rollout:
+        summary: "Manage a deployment's rollouts."
+        subcommands:
+          status: { summary: "Wait for a rollout to finish, or report why it hasn't." }
+          history: { summary: "List the deployment's revisions and their change-cause." }
+          undo:
+            summary: "Go back to the previous revision (a rollback)."
+            flags: { --to-revision: { desc: "Go back to this specific revision.", value: true } }
+          restart: { summary: "Replace all pods with new ones, same spec." }
+      set:
+        summary: "Change one part of an object's spec."
+        subcommands:
+          env:
+            summary: "Set environment variables in a pod template."
+            flags: { --from: { desc: "Load all keys from a ConfigMap or Secret, e.g. configmap/NAME.", value: true } }
+          image: { summary: "Change a container's image: kubectl set image deploy/NAME CONTAINER=IMAGE." }
+          resources:
+            summary: "Set CPU/memory requests and limits."
+            flags:
+              --limits: { desc: "Hard ceiling, e.g. memory=256Mi. Over the memory limit = OOMKilled.", value: true }
+              --requests: { desc: "What the scheduler reserves, e.g. memory=200Mi.", value: true }
+      config:
+        summary: "Show or change kubectl's settings (clusters, contexts, namespaces)."
+        subcommands:
+          set-context: { summary: "Change a context, e.g. --current --namespace=NAME." }
+          view: { summary: "Show the current configuration." }
+      top: { summary: "Live CPU and memory usage (needs metrics-server)." }

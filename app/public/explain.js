@@ -49,6 +49,12 @@ export function tokenize(line) {
 
 const unquote = (t) => (/^(['"]).*\1$/s.test(t) ? t.slice(1, -1) : t);
 
+const K8S_KINDS = {
+  deploy: 'Deployment', deployment: 'Deployment', po: 'Pod', pod: 'Pod', rs: 'ReplicaSet', replicaset: 'ReplicaSet',
+  svc: 'Service', service: 'Service', cm: 'ConfigMap', configmap: 'ConfigMap', secret: 'Secret', ns: 'Namespace',
+  namespace: 'Namespace', node: 'Node', job: 'Job', sts: 'StatefulSet', statefulset: 'StatefulSet', ds: 'DaemonSet', daemonset: 'DaemonSet',
+};
+
 function describeArg(text, glossary) {
   const t = unquote(text);
   if (glossary.special?.[t]) return { kind: 'path', desc: glossary.special[t] };
@@ -58,6 +64,8 @@ function describeArg(text, glossary) {
   if (/^file:\/\//.test(t)) return { kind: 'path', desc: `Read the value from the local file ${t.slice(7)}.` };
   if (/^arn:aws:/.test(t)) return { kind: 'value', desc: 'An ARN: the unique name of an AWS resource.' };
   if (/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(t)) return { kind: 'value', desc: t === '0.0.0.0/0' ? 'CIDR range meaning every IPv4 address (the whole internet).' : `CIDR range of IP addresses.` };
+  const k8s = /^(deploy|deployments?|po|pods?|rs|replicasets?|svc|services?|cm|configmaps?|secrets?|ns|namespaces?|nodes?|jobs?|sts|statefulsets?|ds|daemonsets?)\/([a-z0-9][-a-z0-9.]*)$/.exec(t);
+  if (k8s) return { kind: 'value', desc: `A Kubernetes object written as type/name: the ${K8S_KINDS[k8s[1]] ?? K8S_KINDS[k8s[1].replace(/s$/, '')]} "${k8s[2]}".` };
   if (/^(~|\/|\.\.?\/)/.test(t)) return { kind: 'path', desc: t.startsWith('~') ? 'A path inside your home directory.' : 'A file or directory path.' };
   // Weaker hints (has a slash or a file extension): could be a path, or a branch like feature/cart.
   if (/\/|\.[A-Za-z0-9]{1,5}$/.test(t)) return { kind: 'path', desc: 'A file or directory path.', weak: true };
@@ -104,6 +112,13 @@ function explainCommand(tokens, glossary) {
       stack.push(node);
       argPos = 0;
       out.push({ text, kind: 'sub', desc: node.summary ?? '' });
+      continue;
+    }
+    // Flags the glossary lists literally, including ones like -9 or +L1.
+    const exact = /^[-+]/.test(text) ? lookupFlag(stack, text) : null;
+    if (exact) {
+      out.push({ text, kind: 'flag', desc: exact.desc });
+      if (exact.value) pendingValue = text;
       continue;
     }
     if (/^--?[A-Za-z]/.test(text)) {

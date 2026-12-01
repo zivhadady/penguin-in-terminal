@@ -5,7 +5,7 @@ minutes: 12
 concepts: [merge conflicts, conflict markers, git merge --abort]
 visual: { type: git, repo: ~/team }
 setup: |
-  rm -rf ~/team && mkdir ~/team && cd ~/team
+  rm -rf ~/team && mkdir ~/team && cd ~/team || exit 1
   git init -q -b main
   # Learners who haven't set an identity yet (or reset their sandbox) can still commit here.
   git config --global user.email >/dev/null || { git config user.name "Learner"; git config user.email "learner@penguin.local"; }

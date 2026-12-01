@@ -7,4 +7,5 @@ status: coming-soon
 description: |
   Deploy, scale and debug applications on a real Kubernetes cluster. Each learner will
   get their own isolated namespace with `kubectl` access. **Coming in the next release.**
+  Already know the basics? The **Incident Response** track has three Kubernetes outages to fix.
 lessons: []

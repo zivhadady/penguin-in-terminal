@@ -5,13 +5,15 @@
 #   ./scripts/scan.sh secrets    only the secret scan (fast)
 #
 # What runs:
-#   1. Gitleaks      - hard-coded secrets in the repository
-#   2. Trivy fs      - vulnerable npm dependencies + secrets in files
-#   3. Trivy config  - misconfigurations in Containerfiles, workflows and Terraform (IaC)
-#   4. Trivy image   - OS + library CVEs in the app and sandbox images
+#   1. Gitleaks      - hard-coded secrets in the files, and in the whole git history
+#   2. ShellCheck    - bugs in shell scripts, including every lesson's setup and check script
+#   3. Hadolint      - Containerfile best practices (.hadolint.yaml)
+#   4. Trivy fs      - vulnerable npm dependencies + secrets in files
+#   5. Trivy config  - misconfigurations in Containerfiles, workflows and Terraform (IaC)
+#   6. Trivy image   - OS + library CVEs in the app and sandbox images
 # Reports go to ./reports/ as JSON + SARIF (GitHub code scanning) + readable tables.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 source scripts/tools.sh
 
 SEVERITY="${SEVERITY:-HIGH,CRITICAL}"
@@ -31,7 +33,27 @@ trivy_report() {
 step "Secrets (gitleaks)"
 gitleaks dir /src --redact --no-banner --report-format sarif --report-path /reports/gitleaks.sarif
 check $? "gitleaks"
+if git rev-parse --verify -q HEAD >/dev/null 2>&1; then
+  step "Secrets in git history (gitleaks)"
+  gitleaks git /src --redact --no-banner --report-format sarif --report-path /reports/gitleaks-history.sarif
+  check $? "gitleaks history"
+fi
 [ "${1:-}" = secrets ] && { [ ${#failed[@]} -eq 0 ]; exit; }
+
+step "Shell scripts (shellcheck)"
+if command -v node >/dev/null && [ -d app/node_modules ]; then
+  (cd app && node scripts/validate-content.js --export ../reports/lesson-scripts)
+else
+  echo "skipped lesson scripts: needs node and 'npm ci' in app/"
+fi
+shopt -s nullglob
+shellcheck --severity=warning --format=gcc scripts/*.sh k8s-sim/*.sh reports/lesson-scripts/*.sh
+check $? "shellcheck"
+shopt -u nullglob
+
+step "Containerfiles (hadolint)"
+hadolint app/Containerfile sandbox/Containerfile k8s-sim/Containerfile
+check $? "hadolint"
 
 step "Dependencies + secrets in files (trivy fs)"
 trivy_report trivy-fs fs --scanners vuln,secret --severity "$SEVERITY" --ignore-unfixed --exit-code 1 \
@@ -42,13 +64,13 @@ step "Infrastructure-as-code + Containerfile misconfigurations (trivy config)"
 trivy_report trivy-config config --severity "$SEVERITY" --exit-code 1 --ignorefile .trivyignore --skip-dirs reports .
 check $? "trivy config"
 
-for img in "$APP_IMAGE" "$SANDBOX_IMAGE"; do
+for img in "$APP_IMAGE" "$SANDBOX_IMAGE" "$K8S_SIM_IMAGE"; do
   name="$(image_name "$img")"
   step "Image CVEs: $img (trivy image)"
   if ! export_image "$img"; then
     echo "skipped: $img not built (run ./scripts/local.sh build)"; continue
   fi
-  trivy_report "trivy-image-${name}" image --input "/reports/${name}.tar" --severity "$SEVERITY" --ignore-unfixed --exit-code 1
+  trivy_report "trivy-image-${name}" image --input "/reports/${name}.tar" --severity "$SEVERITY" --ignore-unfixed --exit-code 1 --ignorefile .trivyignore.yaml
   check $? "trivy image $name"
   rm -f "reports/${name}.tar"
 done

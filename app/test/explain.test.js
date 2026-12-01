@@ -54,3 +54,17 @@ test('branch names with slashes are not called paths', () => {
   assert.equal(branch.desc, 'Argument: branch to switch to.');
   assert.equal(explainLine('cat ~/notes.txt', glossary)[1].kind, 'path');
 });
+
+test('kubectl object references and literal flags like -9 and +L1', () => {
+  const [, , , ref] = explainLine('kubectl rollout undo deployment/shop-api', glossary);
+  assert.equal(ref.kind, 'value');
+  assert.match(ref.desc, /Deployment "shop-api"/);
+  assert.match(explainLine('kubectl get rs/web-1', glossary)[2].desc, /ReplicaSet "web-1"/);
+  assert.match(explainLine('kubectl describe ns/orders', glossary)[2].desc, /Namespace "orders"/);
+  assert.equal(explainLine('kubectl logs deploy/orders --previous', glossary)[3].kind, 'flag');
+  const [, sig] = explainLine('kill -9 1234', glossary);
+  assert.equal(sig.kind, 'flag');
+  assert.match(sig.desc, /SIGKILL/);
+  assert.match(explainLine('lsof +L1', glossary)[1].desc, /deleted but still open/);
+  assert.match(explainLine('kubectl set resources deployment/reports --limits=memory=256Mi', glossary)[4].desc, /OOMKilled/);
+});

@@ -5,7 +5,7 @@ minutes: 12
 concepts: [git branch, git switch, git merge, git log --graph]
 visual: { type: git, repo: ~/website }
 setup: |
-  rm -rf ~/website && mkdir ~/website && cd ~/website
+  rm -rf ~/website && mkdir ~/website && cd ~/website || exit 1
   git init -q -b main
   # Learners who haven't set an identity yet (or reset their sandbox) can still commit here.
   git config --global user.email >/dev/null || { git config user.name "Learner"; git config user.email "learner@penguin.local"; }

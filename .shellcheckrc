@@ -1,0 +1,6 @@
+# ShellCheck settings for scripts/*.sh, k8s-sim/*.sh and the lesson setup/check scripts
+# (exported by app/scripts/validate-content.js and checked by scripts/scan.sh).
+#
+# SC2088 "tilde does not expand in quotes": lesson checks deliberately print paths like
+# "~/answers/x.txt" in messages for the learner, where the literal ~ is what we want.
+disable=SC2088

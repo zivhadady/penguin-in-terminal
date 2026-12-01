@@ -2,7 +2,8 @@
 //
 // Isolation defaults (see docs/security.md):
 //   * no network at all ("basic"), or a private internal network that only
-//     reaches a mock AWS API ("aws") - never the internet or the host
+//     reaches a per-learner simulator: a mock AWS API ("aws") or a simulated
+//     Kubernetes cluster ("k8s") - never the internet or the host
 //   * all Linux capabilities dropped, no-new-privileges, non-root user
 //   * read-only root filesystem; only $HOME and /tmp are writable (tmpfs, size-capped)
 //   * memory, CPU and process-count limits
@@ -13,6 +14,33 @@ import Docker from 'dockerode';
 
 const LABEL = 'io.penguin-in-terminal.managed';
 const HOME = '/home/learner';
+
+// Per-learner simulators that share a private network with the sandbox.
+const SIDECARS = {
+  // moto: a local AWS API. No real account, no bill.
+  aws: { prefix: 'pit-aws', alias: 'aws', imageKey: 'awsMockImage', env: ['MOTO_PORT=5000'], memoryMb: 256, cpus: 0.25, pids: 128 },
+  // kwok: a real Kubernetes control plane with simulated nodes and pods (see k8s-sim/).
+  // Nothing the learner deploys ever runs, so it needs no privileges.
+  k8s: { prefix: 'pit-k8s', alias: 'k8s', imageKey: 'k8sSimImage', env: [], memoryMb: 768, cpus: 1, pids: 512 },
+};
+
+// Point kubectl at the learner's cluster, then wait until its API and both nodes are ready.
+const K8S_READY = `
+mkdir -p ~/.kube && cat > ~/.kube/config <<'YAML'
+apiVersion: v1
+kind: Config
+clusters: [{ name: penguin, cluster: { server: "http://k8s:8080" } }]
+users: [{ name: learner, user: {} }]
+contexts: [{ name: penguin, context: { cluster: penguin, user: learner, namespace: default } }]
+current-context: penguin
+YAML
+chmod 600 ~/.kube/config
+for i in $(seq 100); do
+  [ "$(kubectl get nodes --no-headers 2>/dev/null | grep -c ' Ready ')" -ge 2 ] && exit 0
+  sleep 0.5
+done
+echo "cluster not ready"; exit 1
+`;
 
 export class SandboxManager {
   constructor(cfg, log) {
@@ -68,11 +96,20 @@ export class SandboxManager {
     };
   }
 
-  /** Make sure the user has a running sandbox for the given environment. */
-  ensure(userId, environment) {
+  /**
+   * Make sure the user has a running sandbox for the given environment.
+   * `freshFor` (a lesson id) asks for a sandbox dedicated to that lesson: disaster lessons
+   * fill the disk or start runaway processes, so they never share a sandbox with others.
+   */
+  ensure(userId, environment, { freshFor = null } = {}) {
     return this.#withLock(userId, async () => {
       const existing = this.sandboxes.get(userId);
-      if (existing && existing.environment === environment && (await this.#isRunning(existing.containerId))) {
+      if (
+        existing &&
+        existing.environment === environment &&
+        existing.freshFor === freshFor &&
+        (await this.#isRunning(existing.containerId))
+      ) {
         existing.lastActive = Date.now();
         return existing;
       }
@@ -82,7 +119,7 @@ export class SandboxManager {
         err.statusCode = 503;
         throw err;
       }
-      return this.#create(userId, environment);
+      return this.#create(userId, environment, freshFor);
     });
   }
 
@@ -90,12 +127,13 @@ export class SandboxManager {
     return this.#withLock(userId, () => this.#teardown(userId));
   }
 
-  async #create(userId, environment) {
+  async #create(userId, environment, freshFor = null) {
     const name = `pit-sbx-${userId}`;
     const labels = { [LABEL]: 'true', 'io.penguin-in-terminal.user': userId };
     const rec = {
       userId,
       environment,
+      freshFor,
       containerId: null,
       networkId: null,
       mockId: null,
@@ -110,9 +148,9 @@ export class SandboxManager {
       let networkMode = 'none';
       const env = ['TERM=xterm-256color', 'LANG=C.UTF-8', `HOME=${HOME}`];
 
-      if (environment === 'aws') {
+      if (environment === 'aws' || environment === 'k8s') {
         // Private network with no route to the internet, the host or other learners.
-        await this.#removeByName(`pit-aws-${userId}`);
+        await this.#removeSidecars(userId);
         await this.#removeNetwork(`pit-net-${userId}`);
         const net = await this.docker.createNetwork({
           Name: `pit-net-${userId}`,
@@ -121,7 +159,9 @@ export class SandboxManager {
         });
         rec.networkId = net.id;
         networkMode = `pit-net-${userId}`;
-        rec.mockId = await this.#startAwsMock(userId, networkMode, labels);
+      }
+      if (environment === 'aws') {
+        rec.mockId = await this.#startSidecar(userId, networkMode, labels, SIDECARS.aws);
         env.push(
           'AWS_ENDPOINT_URL=http://aws:5000',
           'AWS_ACCESS_KEY_ID=learner',
@@ -129,6 +169,10 @@ export class SandboxManager {
           'AWS_DEFAULT_REGION=us-east-1',
           'AWS_PAGER=',
         );
+      }
+      if (environment === 'k8s') {
+        rec.mockId = await this.#startSidecar(userId, networkMode, labels, SIDECARS.k8s);
+        env.push('KUBECONFIG=/home/learner/.kube/config');
       }
 
       const container = await this.docker.createContainer({
@@ -173,6 +217,11 @@ export class SandboxManager {
         );
         if (ready.exitCode !== 0) throw new Error('AWS simulator did not start');
       }
+      if (environment === 'k8s') {
+        // kubectl talks to the learner's own simulated cluster. Wait for its API and nodes.
+        const ready = await this.run(rec, K8S_READY, { timeoutMs: 60_000 });
+        if (ready.exitCode !== 0) throw new Error(`Kubernetes simulator did not start: ${ready.stdout}${ready.stderr}`);
+      }
       this.log.info({ userId, environment }, 'sandbox started');
       return rec;
     } catch (err) {
@@ -181,27 +230,33 @@ export class SandboxManager {
     }
   }
 
-  async #startAwsMock(userId, network, labels) {
-    const image = this.cfg.awsMockImage;
+  async #startSidecar(userId, network, labels, kind) {
+    const image = this.cfg[kind.imageKey];
     await this.#ensureImage(image);
-    const mock = await this.docker.createContainer({
-      name: `pit-aws-${userId}`,
+    const sidecar = await this.docker.createContainer({
+      name: `${kind.prefix}-${userId}`,
       Image: image,
       Labels: labels,
-      Env: ['MOTO_PORT=5000'],
-      NetworkingConfig: { EndpointsConfig: { [network]: { Aliases: ['aws'] } } },
+      Env: kind.env,
+      Cmd: kind.cmd,
+      NetworkingConfig: { EndpointsConfig: { [network]: { Aliases: [kind.alias] } } },
       HostConfig: {
         NetworkMode: network,
         CapDrop: ['ALL'],
         SecurityOpt: ['no-new-privileges'],
-        Memory: 256 * 1024 * 1024,
-        NanoCpus: 0.25e9,
-        PidsLimit: 128,
+        Memory: kind.memoryMb * 1024 * 1024,
+        MemorySwap: kind.memoryMb * 1024 * 1024,
+        NanoCpus: kind.cpus * 1e9,
+        PidsLimit: kind.pids,
         RestartPolicy: { Name: 'no' },
       },
     });
-    await mock.start();
-    return mock.id;
+    await sidecar.start();
+    return sidecar.id;
+  }
+
+  async #removeSidecars(userId) {
+    await Promise.all(Object.values(SIDECARS).map((k) => this.#removeByName(`${k.prefix}-${userId}`)));
   }
 
   async #ensureImage(image) {
@@ -220,7 +275,7 @@ export class SandboxManager {
     const rec = this.sandboxes.get(userId);
     this.sandboxes.delete(userId);
     await this.#removeByName(`pit-sbx-${userId}`);
-    await this.#removeByName(`pit-aws-${userId}`);
+    await this.#removeSidecars(userId);
     await this.#removeNetwork(`pit-net-${userId}`);
     if (rec) this.log.info({ userId }, 'sandbox removed');
   }

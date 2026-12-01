@@ -1,0 +1,7 @@
+# Hadolint settings for app/, sandbox/ and k8s-sim/ Containerfiles (run by scripts/scan.sh).
+failure-threshold: warning
+ignored:
+  # Pinning every apt/apk package version breaks builds as soon as the mirror moves on, and
+  # gives no security benefit: images are rebuilt weekly and Trivy gates them on fixable CVEs.
+  - DL3008
+  - DL3018

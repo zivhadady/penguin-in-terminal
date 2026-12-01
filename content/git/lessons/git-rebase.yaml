@@ -5,7 +5,7 @@ minutes: 15
 concepts: [git rebase, git rebase -i, fixup, fast-forward merge]
 visual: { type: git, repo: ~/shop }
 setup: |
-  rm -rf ~/shop && mkdir ~/shop && cd ~/shop
+  rm -rf ~/shop && mkdir ~/shop && cd ~/shop || exit 1
   git init -q -b main
   git config --global user.email >/dev/null || { git config user.name "Learner"; git config user.email "learner@penguin.local"; }
   g() { git -c user.name="Pat Penguin" -c user.email="pat@example.com" "$@"; }

@@ -8,7 +8,7 @@ import { load as loadYaml } from 'js-yaml';
 import { marked } from 'marked';
 import { validateVisual } from './visuals.js';
 
-const ENVIRONMENTS = new Set(['basic', 'aws']);
+const ENVIRONMENTS = new Set(['basic', 'aws', 'k8s']);
 const ID = /^[a-z0-9][a-z0-9-]{1,63}$/;
 
 // Diagrams live in content/diagrams/<name>.svg and are embedded in markdown with
@@ -49,6 +49,7 @@ function validateLesson(lesson, file) {
   if (!ID.test(lesson.id ?? '')) fail('missing or invalid id');
   if (!lesson.title) fail('missing title');
   if (!ENVIRONMENTS.has(lesson.environment ?? 'basic')) fail(`unknown environment ${lesson.environment}`);
+  if (lesson.fresh !== undefined && typeof lesson.fresh !== 'boolean') fail('fresh must be true or false');
   if (!Array.isArray(lesson.steps) || lesson.steps.length === 0) fail('needs at least one step');
   lesson.steps.forEach((s, i) => {
     if (!s.title) fail(`step ${i + 1} has no title`);

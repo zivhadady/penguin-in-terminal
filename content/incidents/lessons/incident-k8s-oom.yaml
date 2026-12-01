@@ -1,0 +1,122 @@
+id: incident-k8s-oom
+title: "Kubernetes: OOMKilled"
+summary: The reports service dies with no error message. Find the OOM kill and size its memory correctly.
+minutes: 12
+environment: k8s
+concepts: [OOMKilled, exit code 137, resources, requests vs limits, set resources]
+setup: |
+  kubectl delete namespace reports --ignore-not-found --wait=true >/dev/null
+  kubectl create namespace reports >/dev/null
+  kubectl config set-context --current --namespace=reports >/dev/null
+  kubectl apply -n reports -f - >/dev/null <<'YAML'
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: { name: reports, labels: { app: reports } }
+  spec:
+    replicas: 1
+    selector: { matchLabels: { app: reports } }
+    template:
+      metadata: { labels: { app: reports } }
+      spec:
+        containers:
+        - name: reports
+          image: registry.local/reports:3.1.0
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { memory: 64Mi }
+  YAML
+  # Wait until the pods crash-loop and the simulator has attached their logs.
+  for _ in $(seq 40); do
+    crashing=$(kubectl get pods -n reports --no-headers 2>/dev/null | awk '/CrashLoopBackOff/ {print $1}')
+    logged=0
+    for p in $crashing; do kubectl logs -n reports "$p" --previous 2>/dev/null | grep -q . && logged=$((logged + 1)); done
+    [ "$logged" -ge 1 ] && exit 0
+    sleep 0.5
+  done
+  echo "pod did not crash"; exit 1
+intro: |
+  **11:30.** The monthly `reports` service keeps restarting. Its logs just stop mid-sentence:
+  no error, no stack trace. Your namespace is set to `reports`.
+
+  Every container can declare two memory numbers:
+
+  | | Meaning |
+  |---|---|
+  | **request** | what the scheduler reserves for it on a node (used for placement) |
+  | **limit** | the hard ceiling. Go over it and the kernel kills the process. |
+
+  A process killed for using too much memory gets no chance to log anything. The only
+  evidence is in Kubernetes' record of how it died.
+
+  ![Out of memory](diagram:incident-oom)
+steps:
+  - title: Find how it died
+    body: |
+      ```
+      kubectl get pods
+      kubectl logs deploy/reports --previous
+      kubectl describe pod -l app=reports
+      ```
+      In `describe`, look at **Last State**: the reason and the exit code. Write the exit code
+      into `~/answers/exit-code.txt`.
+    hint: |
+      Last State: Terminated, Reason: **OOMKilled**, Exit Code: **137**.
+      `mkdir -p ~/answers && echo 137 > ~/answers/exit-code.txt`
+    check:
+      script: |
+        f=~/answers/exit-code.txt
+        [ -s "$f" ] || { echo "Write the exit code into ~/answers/exit-code.txt"; exit 1; }
+        [ "$(tr -d '[:space:]' < "$f")" = 137 ] || { echo "That's not the exit code under Last State in kubectl describe."; exit 1; }
+      success: "137 = 128 + 9: SIGKILL from the kernel's out-of-memory killer."
+
+  - title: Give it enough memory
+    body: |
+      The team that owns `reports` says it peaks at about **180 MiB** while loading the monthly
+      data. 64 MiB was never going to work. Set the **limit to 256Mi** for some headroom:
+
+      ```
+      kubectl set resources deployment/reports --limits=memory=256Mi
+      kubectl rollout status deployment/reports
+      kubectl get pods
+      ```
+    hint: |
+      `kubectl set resources deployment/reports --limits=memory=256Mi`
+    check:
+      script: |
+        mi() { case "$1" in *Gi) echo $(( ${1%Gi} * 1024 ));; *Mi) echo "${1%Mi}";; *M) echo "${1%M}";; *G) echo $(( ${1%G} * 1000 ));; ''|*[!0-9]*) echo 0;; *) echo $(( $1 / 1048576 ));; esac; }
+        lim=$(kubectl get deploy reports -n reports -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}')
+        [ "$(mi "$lim")" -ge 256 ] || { echo "The memory limit is ${lim:-unset}. It needs at least 256Mi."; exit 1; }
+        kubectl rollout status deploy/reports -n reports --timeout=15s >/dev/null 2>&1 || { echo "The rollout hasn't finished yet."; exit 1; }
+      success: "The new pod is Running with 0 restarts."
+
+  - title: Reserve what it really needs
+    body: |
+      It runs, but the **request** is still 64Mi. The scheduler thinks the pod needs 64Mi
+      and may place it on a node with only that much free. When memory gets tight, pods using
+      far more than they requested are the first to be evicted.
+
+      Set the memory **request** to what the app really uses (at least **200Mi**), and keep it
+      at or below the limit:
+
+      ```
+      kubectl set resources deployment/reports --requests=memory=200Mi
+      kubectl describe deployment reports | grep -A4 Limits
+      ```
+    hint: |
+      `kubectl set resources deployment/reports --requests=memory=200Mi --limits=memory=256Mi`
+    check:
+      script: |
+        mi() { case "$1" in *Gi) echo $(( ${1%Gi} * 1024 ));; *Mi) echo "${1%Mi}";; *M) echo "${1%M}";; *G) echo $(( ${1%G} * 1000 ));; ''|*[!0-9]*) echo 0;; *) echo $(( $1 / 1048576 ));; esac; }
+        res=$(kubectl get deploy reports -n reports -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory} {.spec.template.spec.containers[0].resources.limits.memory}')
+        read -r req lim <<< "$res"
+        [ "$(mi "$req")" -ge 200 ] || { echo "The memory request is ${req:-unset}. Set it to at least 200Mi."; exit 1; }
+        [ "$(mi "$req")" -le "$(mi "$lim")" ] || { echo "The request ($req) can't be bigger than the limit ($lim)."; exit 1; }
+        [ "$(mi "$lim")" -ge 256 ] || { echo "Keep the limit at 256Mi or more."; exit 1; }
+        kubectl rollout status deploy/reports -n reports --timeout=15s >/dev/null 2>&1 || { echo "The rollout hasn't finished yet."; exit 1; }
+wrapup: |
+  - **OOMKilled / exit 137**: the container went over its memory limit. The logs just stop, so
+    `kubectl describe` (Last State) is where the evidence is.
+  - Size from data: measure real usage (`kubectl top pod`, your metrics), then set
+    **request ≈ typical usage** and **limit = peak + headroom**.
+  - Raising the limit is a fix. If memory keeps growing over time, it's a **leak**, and no limit
+    is big enough. Then you need a heap profile, not a bigger number.

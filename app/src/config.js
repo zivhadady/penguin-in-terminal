@@ -33,6 +33,7 @@ export const config = {
     socketPath: process.env.CONTAINER_SOCKET ?? '/var/run/docker.sock',
     image: process.env.SANDBOX_IMAGE ?? 'localhost/pit-sandbox:latest',
     awsMockImage: process.env.AWS_MOCK_IMAGE ?? 'docker.io/motoserver/moto:5.1.4',
+    k8sSimImage: process.env.K8S_SIM_IMAGE ?? 'localhost/pit-k8s:latest',
     // Set to "runsc" (gVisor) in production for a much stronger isolation boundary.
     runtime: process.env.SANDBOX_RUNTIME || undefined,
     memoryMb: int(process.env.SANDBOX_MEMORY_MB, 512),

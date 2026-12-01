@@ -263,7 +263,8 @@ async function renderLesson(id) {
     },
   }, '↺ Reset sandbox');
 
-  const envLabel = lesson.environment === 'aws' ? 'Linux + simulated AWS account' : 'Linux · offline';
+  const ENV_LABELS = { aws: 'Linux + simulated AWS account', k8s: 'Linux + simulated Kubernetes cluster' };
+  const envLabel = ENV_LABELS[lesson.environment] ?? 'Linux · offline';
   const termPane = h('section', { class: 'term-pane', 'aria-label': 'Terminal' },
     h('div', { class: 'term-bar' }, status, h('span', { class: 'pill', style: 'background:#1f2937;color:#94a3b8' }, envLabel), h('span', { class: 'spacer' }), resetBtn),
     h('div', { class: 'term-wrap' }, termEl, overlay));

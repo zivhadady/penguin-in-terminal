@@ -1,5 +1,7 @@
 # Keeps dependencies, base images and pinned actions up to date. Each update arrives as a
 # pull request and goes through CI, security scans, dependency review and code review.
+# Binary versions pinned by ARG (KUBE_VERSION, ETCD_VERSION, KWOK_VERSION in k8s-sim/Containerfile,
+# KUBECTL_VERSION in sandbox/Containerfile) are bumped by hand: .trivyignore.yaml expiries force it.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -11,7 +13,7 @@ updates:
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: docker
-    directories: [/app, /sandbox]
+    directories: [/app, /sandbox, /k8s-sim]
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
   - package-ecosystem: github-actions

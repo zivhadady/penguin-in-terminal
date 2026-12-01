@@ -1,0 +1,630 @@
+# kwokctl configuration for the per-learner Kubernetes simulator.
+#
+# Default kwok stages (node lifecycle, pod-ready, pod-complete, pod-delete), plus "fault" stages.
+# A jq expression classifies each new pod from its spec:
+#   panic - image .../shop-api:2.0.0 (a bad release), or .../orders:* without DATABASE_URL
+#           (neither env nor envFrom) -> CrashLoopBackOff, last exit code 2
+#   oom   - image .../reports:* with a memory limit under 256Mi -> CrashLoopBackOff, OOMKilled 137
+#   ok    - everything else -> Running and Ready (pod-ready only matches "ok")
+# agent.sh then attaches matching log files from ./logs so `kubectl logs` tells the same story.
+apiVersion: config.kwok.x-k8s.io/v1alpha1
+kind: KwokctlConfiguration
+options:
+  # Binaries baked into the image by the Containerfile (the sandbox network has no internet).
+  kubeVersion: @KUBE_VERSION@
+  etcdVersion: @ETCD_VERSION@
+  kubeApiserverBinary: /opt/k8s/bin/kube-apiserver
+  kubeControllerManagerBinary: /opt/k8s/bin/kube-controller-manager
+  kubeSchedulerBinary: /opt/k8s/bin/kube-scheduler
+  kubectlBinary: /opt/k8s/bin/kubectl
+  etcdBinary: /opt/k8s/bin/etcd
+componentsPatches:
+# The sandbox network is internal (no default route), so the API server can't guess an address.
+- name: kube-apiserver
+  extraArgs:
+  - key: advertise-address
+    value: 127.0.0.1
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  creationTimestamp: null
+  name: node-initialize
+spec:
+  immediateNextStage: false
+  next:
+    patches:
+    - root: status
+      subresource: status
+      template: |
+        {{ $now := Now }}
+        {{ $lastTransitionTime := or .metadata.creationTimestamp $now }}
+        conditions:
+        {{ range NodeConditions }}
+        - lastHeartbeatTime: {{ $now | Quote }}
+          lastTransitionTime: {{ $lastTransitionTime | Quote }}
+          message: {{ .message | Quote }}
+          reason: {{ .reason | Quote }}
+          status: {{ .status | Quote }}
+          type: {{ .type  | Quote}}
+        {{ end }}
+
+        addresses:
+        {{ with .status.addresses }}
+        {{ YAML . 1 }}
+        {{ else }}
+        {{ with NodeIP }}
+        - address: {{ . | Quote }}
+          type: InternalIP
+        {{ end }}
+        {{ with NodeName }}
+        - address: {{ . | Quote }}
+          type: Hostname
+        {{ end }}
+        {{ end }}
+
+        {{ with NodePort }}
+        daemonEndpoints:
+          kubeletEndpoint:
+            Port: {{ . }}
+        {{ end }}
+
+        allocatable:
+        {{ with .status.allocatable }}
+        {{ YAML . 1 }}
+        {{ else }}
+          cpu: 1k
+          memory: 1Ti
+          pods: 1M
+        {{ end }}
+        capacity:
+        {{ with .status.capacity }}
+        {{ YAML . 1 }}
+        {{ else }}
+          cpu: 1k
+          memory: 1Ti
+          pods: 1M
+        {{ end }}
+
+        {{ $nodeInfo := .status.nodeInfo }}
+        {{ $kwokVersion := printf "kwok-%s" Version }}
+        nodeInfo:
+          architecture: {{ or $nodeInfo.architecture "amd64" }}
+          bootID: {{ or $nodeInfo.bootID `""` }}
+          containerRuntimeVersion: {{ or $nodeInfo.containerRuntimeVersion $kwokVersion }}
+          kernelVersion: {{ or $nodeInfo.kernelVersion $kwokVersion }}
+          kubeProxyVersion: {{ or $nodeInfo.kubeProxyVersion $kwokVersion }}
+          kubeletVersion: {{ or $nodeInfo.kubeletVersion $kwokVersion }}
+          machineID: {{ or $nodeInfo.machineID `""` }}
+          operatingSystem: {{ or $nodeInfo.operatingSystem "linux" }}
+          osImage: {{ or $nodeInfo.osImage `""` }}
+          systemUUID: {{ or $nodeInfo.systemUUID `""` }}
+        phase: Running
+    statusSubresource: status
+    statusTemplate: |
+      {{ $now := Now }}
+      {{ $lastTransitionTime := or .metadata.creationTimestamp $now }}
+      conditions:
+      {{ range NodeConditions }}
+      - lastHeartbeatTime: {{ $now | Quote }}
+        lastTransitionTime: {{ $lastTransitionTime | Quote }}
+        message: {{ .message | Quote }}
+        reason: {{ .reason | Quote }}
+        status: {{ .status | Quote }}
+        type: {{ .type  | Quote}}
+      {{ end }}
+
+      addresses:
+      {{ with .status.addresses }}
+      {{ YAML . 1 }}
+      {{ else }}
+      {{ with NodeIP }}
+      - address: {{ . | Quote }}
+        type: InternalIP
+      {{ end }}
+      {{ with NodeName }}
+      - address: {{ . | Quote }}
+        type: Hostname
+      {{ end }}
+      {{ end }}
+
+      {{ with NodePort }}
+      daemonEndpoints:
+        kubeletEndpoint:
+          Port: {{ . }}
+      {{ end }}
+
+      allocatable:
+      {{ with .status.allocatable }}
+      {{ YAML . 1 }}
+      {{ else }}
+        cpu: 1k
+        memory: 1Ti
+        pods: 1M
+      {{ end }}
+      capacity:
+      {{ with .status.capacity }}
+      {{ YAML . 1 }}
+      {{ else }}
+        cpu: 1k
+        memory: 1Ti
+        pods: 1M
+      {{ end }}
+
+      {{ $nodeInfo := .status.nodeInfo }}
+      {{ $kwokVersion := printf "kwok-%s" Version }}
+      nodeInfo:
+        architecture: {{ or $nodeInfo.architecture "amd64" }}
+        bootID: {{ or $nodeInfo.bootID `""` }}
+        containerRuntimeVersion: {{ or $nodeInfo.containerRuntimeVersion $kwokVersion }}
+        kernelVersion: {{ or $nodeInfo.kernelVersion $kwokVersion }}
+        kubeProxyVersion: {{ or $nodeInfo.kubeProxyVersion $kwokVersion }}
+        kubeletVersion: {{ or $nodeInfo.kubeletVersion $kwokVersion }}
+        machineID: {{ or $nodeInfo.machineID `""` }}
+        operatingSystem: {{ or $nodeInfo.operatingSystem "linux" }}
+        osImage: {{ or $nodeInfo.osImage `""` }}
+        systemUUID: {{ or $nodeInfo.systemUUID `""` }}
+      phase: Running
+  resourceRef:
+    apiGroup: v1
+    kind: Node
+  selector:
+    matchExpressions:
+    - jq:
+        key: .status.conditions.[] | select( .type == "Ready" ) | .status
+        operator: NotIn
+        values:
+        - "True"
+status: {}
+
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  creationTimestamp: null
+  name: node-heartbeat-with-lease
+spec:
+  delay:
+    durationMilliseconds: 600000
+    jitterDurationMilliseconds: 610000
+  immediateNextStage: false
+  next:
+    patches:
+    - root: status
+      subresource: status
+      template: |
+        {{ $now := Now }}
+        {{ $lastTransitionTime := or .metadata.creationTimestamp $now }}
+        conditions:
+        {{ range NodeConditions }}
+        - lastHeartbeatTime: {{ $now | Quote }}
+          lastTransitionTime: {{ $lastTransitionTime | Quote }}
+          message: {{ .message | Quote }}
+          reason: {{ .reason | Quote }}
+          status: {{ .status | Quote }}
+          type: {{ .type | Quote }}
+        {{ end }}
+
+        addresses:
+        {{ with .status.addresses }}
+        {{ YAML . 1 }}
+        {{ else }}
+        {{ with NodeIP }}
+        - address: {{ . | Quote }}
+          type: InternalIP
+        {{ end }}
+        {{ with NodeName }}
+        - address: {{ . | Quote }}
+          type: Hostname
+        {{ end }}
+        {{ end }}
+
+        {{ with NodePort }}
+        daemonEndpoints:
+          kubeletEndpoint:
+            Port: {{ . }}
+        {{ end }}
+    statusSubresource: status
+    statusTemplate: |
+      {{ $now := Now }}
+      {{ $lastTransitionTime := or .metadata.creationTimestamp $now }}
+      conditions:
+      {{ range NodeConditions }}
+      - lastHeartbeatTime: {{ $now | Quote }}
+        lastTransitionTime: {{ $lastTransitionTime | Quote }}
+        message: {{ .message | Quote }}
+        reason: {{ .reason | Quote }}
+        status: {{ .status | Quote }}
+        type: {{ .type | Quote }}
+      {{ end }}
+
+      addresses:
+      {{ with .status.addresses }}
+      {{ YAML . 1 }}
+      {{ else }}
+      {{ with NodeIP }}
+      - address: {{ . | Quote }}
+        type: InternalIP
+      {{ end }}
+      {{ with NodeName }}
+      - address: {{ . | Quote }}
+        type: Hostname
+      {{ end }}
+      {{ end }}
+
+      {{ with NodePort }}
+      daemonEndpoints:
+        kubeletEndpoint:
+          Port: {{ . }}
+      {{ end }}
+  resourceRef:
+    apiGroup: v1
+    kind: Node
+  selector:
+    matchExpressions:
+    - jq:
+        key: .status.phase
+        operator: In
+        values:
+        - Running
+    - jq:
+        key: .status.conditions.[] | select( .type == "Ready" ) | .status
+        operator: In
+        values:
+        - "True"
+status: {}
+
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  creationTimestamp: null
+  name: pod-ready
+spec:
+  immediateNextStage: false
+  next:
+    patches:
+    - root: status
+      subresource: status
+      template: |
+        {{ $now := Now }}
+
+        conditions:
+        - lastTransitionTime: {{ $now | Quote }}
+          status: "True"
+          type: Initialized
+        - lastTransitionTime: {{ $now | Quote }}
+          status: "True"
+          type: Ready
+        - lastTransitionTime: {{ $now | Quote }}
+          status: "True"
+          type: ContainersReady
+        {{ range .spec.readinessGates }}
+        - lastTransitionTime: {{ $now | Quote }}
+          status: "True"
+          type: {{ .conditionType | Quote }}
+        {{ end }}
+
+        containerStatuses:
+        {{ range .spec.containers }}
+        - image: {{ .image | Quote }}
+          name: {{ .name | Quote }}
+          ready: true
+          restartCount: 0
+          state:
+            running:
+              startedAt: {{ $now | Quote }}
+        {{ end }}
+
+        initContainerStatuses:
+        {{ range .spec.initContainers }}
+        - image: {{ .image | Quote }}
+          name: {{ .name | Quote }}
+          ready: true
+          restartCount: 0
+          {{ if eq .restartPolicy "Always" }}
+          started: true
+          state:
+            running:
+              startedAt: {{ $now | Quote }}
+          {{ else }}
+          state:
+            terminated:
+              exitCode: 0
+              finishedAt: {{ $now | Quote }}
+              reason: Completed
+              startedAt: {{ $now | Quote }}
+          {{ end }}
+        {{ end }}
+
+        hostIP: {{ NodeIPWith .spec.nodeName | Quote }}
+        podIP: {{ PodIPWith .spec.nodeName ( or .spec.hostNetwork false ) ( or .metadata.uid "" ) ( or .metadata.name "" ) ( or .metadata.namespace "" ) | Quote }}
+        phase: Running
+        startTime: {{ $now | Quote }}
+    statusSubresource: status
+    statusTemplate: |
+      {{ $now := Now }}
+
+      conditions:
+      - lastTransitionTime: {{ $now | Quote }}
+        status: "True"
+        type: Initialized
+      - lastTransitionTime: {{ $now | Quote }}
+        status: "True"
+        type: Ready
+      - lastTransitionTime: {{ $now | Quote }}
+        status: "True"
+        type: ContainersReady
+      {{ range .spec.readinessGates }}
+      - lastTransitionTime: {{ $now | Quote }}
+        status: "True"
+        type: {{ .conditionType | Quote }}
+      {{ end }}
+
+      containerStatuses:
+      {{ range .spec.containers }}
+      - image: {{ .image | Quote }}
+        name: {{ .name | Quote }}
+        ready: true
+        restartCount: 0
+        state:
+          running:
+            startedAt: {{ $now | Quote }}
+      {{ end }}
+
+      initContainerStatuses:
+      {{ range .spec.initContainers }}
+      - image: {{ .image | Quote }}
+        name: {{ .name | Quote }}
+        ready: true
+        restartCount: 0
+        {{ if eq .restartPolicy "Always" }}
+        started: true
+        state:
+          running:
+            startedAt: {{ $now | Quote }}
+        {{ else }}
+        state:
+          terminated:
+            exitCode: 0
+            finishedAt: {{ $now | Quote }}
+            reason: Completed
+            startedAt: {{ $now | Quote }}
+        {{ end }}
+      {{ end }}
+
+      hostIP: {{ NodeIPWith .spec.nodeName | Quote }}
+      podIP: {{ PodIPWith .spec.nodeName ( or .spec.hostNetwork false ) ( or .metadata.uid "" ) ( or .metadata.name "" ) ( or .metadata.namespace "" ) | Quote }}
+      phase: Running
+      startTime: {{ $now | Quote }}
+  resourceRef:
+    apiGroup: v1
+    kind: Pod
+  selector:
+    matchExpressions:
+    - jq:
+        key: .metadata.deletionTimestamp
+        operator: DoesNotExist
+    - jq:
+        key: .status.podIP
+        operator: DoesNotExist
+    - jq:
+        key: "[ .spec.containers[] | ((.resources.limits.memory // \"\") as $m | if ($m|test(\"^[0-9]+Gi$\")) then ($m|rtrimstr(\"Gi\")|tonumber*1024) elif ($m|test(\"^[0-9]+Mi$\")) then ($m|rtrimstr(\"Mi\")|tonumber) elif $m == \"\" then 100000 else 0 end) as $mi | if (.image|test(\"/shop-api:2\\\\.0\\\\.0$\")) then \"panic\" elif (.image|test(\"/orders:\")) and (((.env // []) | map(.name) | index(\"DATABASE_URL\")) == null) and ((.envFrom // []) | length == 0) then \"panic\" elif (.image|test(\"/reports:\")) and $mi < 256 then \"oom\" else \"ok\" end ] | map(select(. != \"ok\")) | .[0] // \"ok\""
+        operator: In
+        values:
+        - ok
+status: {}
+
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  name: pod-panic
+spec:
+  resourceRef:
+    apiGroup: v1
+    kind: Pod
+  selector:
+    matchExpressions:
+    - jq:
+        key: .metadata.deletionTimestamp
+        operator: DoesNotExist
+    - jq:
+        key: .status.podIP
+        operator: DoesNotExist
+    - jq:
+        key: "[ .spec.containers[] | ((.resources.limits.memory // \"\") as $m | if ($m|test(\"^[0-9]+Gi$\")) then ($m|rtrimstr(\"Gi\")|tonumber*1024) elif ($m|test(\"^[0-9]+Mi$\")) then ($m|rtrimstr(\"Mi\")|tonumber) elif $m == \"\" then 100000 else 0 end) as $mi | if (.image|test(\"/shop-api:2\\\\.0\\\\.0$\")) then \"panic\" elif (.image|test(\"/orders:\")) and (((.env // []) | map(.name) | index(\"DATABASE_URL\")) == null) and ((.envFrom // []) | length == 0) then \"panic\" elif (.image|test(\"/reports:\")) and $mi < 256 then \"oom\" else \"ok\" end ] | map(select(. != \"ok\")) | .[0] // \"ok\""
+        operator: In
+        values:
+        - panic
+  next:
+    statusTemplate: |
+      {{ $now := Now }}
+      conditions:
+      - lastTransitionTime: {{ $now | Quote }}
+        status: "True"
+        type: Initialized
+      - lastTransitionTime: {{ $now | Quote }}
+        message: "containers with unready status: [{{ range .spec.containers }}{{ .name }}{{ end }}]"
+        reason: ContainersNotReady
+        status: "False"
+        type: Ready
+      - lastTransitionTime: {{ $now | Quote }}
+        reason: ContainersNotReady
+        status: "False"
+        type: ContainersReady
+      containerStatuses:
+      {{ range .spec.containers }}
+      - image: {{ .image | Quote }}
+        name: {{ .name | Quote }}
+        ready: false
+        started: false
+        restartCount: 4
+        lastState:
+          terminated:
+            exitCode: 2
+            reason: Error
+            startedAt: {{ $now | Quote }}
+            finishedAt: {{ $now | Quote }}
+        state:
+          waiting:
+            reason: CrashLoopBackOff
+            message: "back-off 1m20s restarting failed container={{ .name }} pod={{ $.metadata.name }}_{{ $.metadata.namespace }}({{ $.metadata.uid }})"
+      {{ end }}
+      hostIP: {{ NodeIPWith .spec.nodeName | Quote }}
+      podIP: {{ PodIPWith .spec.nodeName ( or .spec.hostNetwork false ) ( or .metadata.uid "" ) ( or .metadata.name "" ) ( or .metadata.namespace "" ) | Quote }}
+      phase: Running
+      startTime: {{ $now | Quote }}
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  name: pod-oom
+spec:
+  resourceRef:
+    apiGroup: v1
+    kind: Pod
+  selector:
+    matchExpressions:
+    - jq:
+        key: .metadata.deletionTimestamp
+        operator: DoesNotExist
+    - jq:
+        key: .status.podIP
+        operator: DoesNotExist
+    - jq:
+        key: "[ .spec.containers[] | ((.resources.limits.memory // \"\") as $m | if ($m|test(\"^[0-9]+Gi$\")) then ($m|rtrimstr(\"Gi\")|tonumber*1024) elif ($m|test(\"^[0-9]+Mi$\")) then ($m|rtrimstr(\"Mi\")|tonumber) elif $m == \"\" then 100000 else 0 end) as $mi | if (.image|test(\"/shop-api:2\\\\.0\\\\.0$\")) then \"panic\" elif (.image|test(\"/orders:\")) and (((.env // []) | map(.name) | index(\"DATABASE_URL\")) == null) and ((.envFrom // []) | length == 0) then \"panic\" elif (.image|test(\"/reports:\")) and $mi < 256 then \"oom\" else \"ok\" end ] | map(select(. != \"ok\")) | .[0] // \"ok\""
+        operator: In
+        values:
+        - oom
+  next:
+    statusTemplate: |
+      {{ $now := Now }}
+      conditions:
+      - lastTransitionTime: {{ $now | Quote }}
+        status: "True"
+        type: Initialized
+      - lastTransitionTime: {{ $now | Quote }}
+        message: "containers with unready status: [{{ range .spec.containers }}{{ .name }}{{ end }}]"
+        reason: ContainersNotReady
+        status: "False"
+        type: Ready
+      - lastTransitionTime: {{ $now | Quote }}
+        reason: ContainersNotReady
+        status: "False"
+        type: ContainersReady
+      containerStatuses:
+      {{ range .spec.containers }}
+      - image: {{ .image | Quote }}
+        name: {{ .name | Quote }}
+        ready: false
+        started: false
+        restartCount: 4
+        lastState:
+          terminated:
+            exitCode: 137
+            reason: OOMKilled
+            startedAt: {{ $now | Quote }}
+            finishedAt: {{ $now | Quote }}
+        state:
+          waiting:
+            reason: CrashLoopBackOff
+            message: "back-off 1m20s restarting failed container={{ .name }} pod={{ $.metadata.name }}_{{ $.metadata.namespace }}({{ $.metadata.uid }})"
+      {{ end }}
+      hostIP: {{ NodeIPWith .spec.nodeName | Quote }}
+      podIP: {{ PodIPWith .spec.nodeName ( or .spec.hostNetwork false ) ( or .metadata.uid "" ) ( or .metadata.name "" ) ( or .metadata.namespace "" ) | Quote }}
+      phase: Running
+      startTime: {{ $now | Quote }}
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  creationTimestamp: null
+  name: pod-complete
+spec:
+  immediateNextStage: false
+  next:
+    patches:
+    - root: status
+      subresource: status
+      template: |
+        {{ $now := Now }}
+        {{ $root := . }}
+        containerStatuses:
+        {{ range $index, $item := .spec.containers }}
+        {{ $origin := index $root.status.containerStatuses $index }}
+        - image: {{ $item.image | Quote }}
+          name: {{ $item.name | Quote }}
+          ready: false
+          restartCount: 0
+          started: false
+          state:
+            terminated:
+              exitCode: 0
+              finishedAt: {{ $now | Quote }}
+              reason: Completed
+              startedAt: {{ $now | Quote }}
+        {{ end }}
+        phase: Succeeded
+    statusSubresource: status
+    statusTemplate: |
+      {{ $now := Now }}
+      {{ $root := . }}
+      containerStatuses:
+      {{ range $index, $item := .spec.containers }}
+      {{ $origin := index $root.status.containerStatuses $index }}
+      - image: {{ $item.image | Quote }}
+        name: {{ $item.name | Quote }}
+        ready: false
+        restartCount: 0
+        started: false
+        state:
+          terminated:
+            exitCode: 0
+            finishedAt: {{ $now | Quote }}
+            reason: Completed
+            startedAt: {{ $now | Quote }}
+      {{ end }}
+      phase: Succeeded
+  resourceRef:
+    apiGroup: v1
+    kind: Pod
+  selector:
+    matchExpressions:
+    - jq:
+        key: .metadata.deletionTimestamp
+        operator: DoesNotExist
+    - jq:
+        key: .status.phase
+        operator: In
+        values:
+        - Running
+    - jq:
+        key: .metadata.ownerReferences.[].kind
+        operator: In
+        values:
+        - Job
+status: {}
+
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  creationTimestamp: null
+  name: pod-delete
+spec:
+  immediateNextStage: false
+  next:
+    delete: true
+    finalizers:
+      empty: true
+  resourceRef:
+    apiGroup: v1
+    kind: Pod
+  selector:
+    matchExpressions:
+    - jq:
+        key: .metadata.deletionTimestamp
+        operator: Exists
+status: {}
+

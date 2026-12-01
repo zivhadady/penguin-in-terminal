@@ -1,5 +1,5 @@
 # Continuous delivery: on every push to main (and on version tags), run the full CI,
-# then publish both images to GitHub Container Registry with:
+# then publish every image to GitHub Container Registry with:
 #   - a CycloneDX SBOM attached as a signed attestation
 #   - SLSA build provenance (where/how/from which commit the image was built)
 #   - a keyless cosign signature (Sigstore, tied to this workflow's identity)
@@ -45,6 +45,9 @@ jobs:
           - image: pit-sandbox
             context: sandbox
             file: sandbox/Containerfile
+          - image: pit-k8s
+            context: k8s-sim
+            file: k8s-sim/Containerfile
     env:
       ENGINE: docker
       IMAGE: ${{ matrix.image }}
@@ -80,7 +83,7 @@ jobs:
         run: |
           source scripts/tools.sh
           export_image "localhost/${IMAGE}:latest"
-          trivy image --input "/reports/${IMAGE}.tar" --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          trivy image --input "/reports/${IMAGE}.tar" --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1
           trivy image --input "/reports/${IMAGE}.tar" --format cyclonedx --output "/reports/${IMAGE}.cdx.json"
           rm -f "reports/${IMAGE}.tar"
 

@@ -5,7 +5,7 @@ minutes: 12
 concepts: [git restore, git restore --staged, git revert]
 visual: { type: git, repo: ~/recipes }
 setup: |
-  rm -rf ~/recipes && mkdir ~/recipes && cd ~/recipes
+  rm -rf ~/recipes && mkdir ~/recipes && cd ~/recipes || exit 1
   git init -q -b main
   # Learners who haven't set an identity yet (or reset their sandbox) can still commit here.
   git config --global user.email >/dev/null || { git config user.name "Learner"; git config user.email "learner@penguin.local"; }

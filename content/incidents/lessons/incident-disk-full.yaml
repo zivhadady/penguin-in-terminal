@@ -1,0 +1,161 @@
+id: incident-disk-full
+title: Disk full at 3 a.m.
+summary: "\"No space left on device\": find what filled the disk, free it safely, and catch the ghost file."
+minutes: 15
+fresh: true
+concepts: [df, du, deleted open files, lsof, /proc]
+setup: |
+  rm -rf ~/srv/web ~/answers && mkdir -p ~/srv/web/cache/old ~/srv/web/cache/keep ~/srv/web/logs ~/answers
+  printf 'cache_dir=%s/srv/web/cache\nmax_age_days=7\n' "$HOME" > ~/srv/web/cache/keep/settings.conf
+  cat > ~/srv/web/server.sh <<'SH'
+  #!/bin/bash
+  # web: a (simulated) web server with debug logging left on by mistake.
+  exec 3>> "$HOME/srv/web/logs/debug.log"
+  yes "$(date '+%F %T') DEBUG GET /api/cart session=8f2c1d user-agent=Mozilla/5.0 timing=12ms" | head -c 90000000 >&3
+  while :; do echo "$(date '+%F %T') DEBUG GET /healthz 200" >&3; sleep 2; done
+  SH
+  chmod +x ~/srv/web/server.sh
+  setsid nohup ~/srv/web/server.sh >/dev/null 2>&1 </dev/null &
+  for _ in $(seq 100); do [ "$(stat -c %s ~/srv/web/logs/debug.log 2>/dev/null || echo 0)" -ge 90000000 ] && break; sleep 0.1; done
+  # A colleague "cleaned up" the huge log with rm while the server still had it open.
+  rm -f ~/srv/web/logs/debug.log
+  printf '%s INFO  access log rotated\n' "$(date '+%F %T')" > ~/srv/web/logs/access.log
+  # Months of cache that nobody expired, until the disk was full.
+  i=0; while head -c 20000000 /dev/zero > ~/srv/web/cache/old/page-$i.tmp 2>/dev/null; do i=$((i+1)); done
+  true
+intro: |
+  **03:04.** Alerts everywhere: the website returns errors, and every write fails with
+  `No space left on device`. A full disk breaks *everything*: logs, databases, uploads,
+  even shell history.
+
+  Try it yourself:
+
+  ```
+  echo hello > ~/test.txt
+  df -h ~
+  ```
+  `df` (**d**isk **f**ree) shows the filesystem is at 100%. Your home directory here is its own
+  small filesystem, just like a server's `/var` partition.
+
+  Two tools, two questions:
+  - `df` asks the **filesystem**: how many blocks are in use?
+  - `du` (**d**isk **u**sage) walks **directories** and adds up the files it finds.
+
+  When they disagree, something interesting is going on.
+steps:
+  - title: Find the space hog and free it safely
+    body: |
+      Drill down with `du`, biggest first:
+
+      ```
+      du -sh ~/srv/* | sort -rh
+      du -sh ~/srv/web/* ~/srv/web/cache/* | sort -rh
+      ```
+      Something is hoarding old cache files. Delete the stale `*.tmp` files in
+      `~/srv/web/cache/old/`, but **keep** `~/srv/web/cache/keep/settings.conf`: the server needs it.
+
+      Under pressure, `rm -rf` with a wrong path is how small incidents become big ones.
+      List first, then delete exactly that:
+
+      ```
+      ls ~/srv/web/cache/old/ | head
+      ```
+    hint: |
+      `rm ~/srv/web/cache/old/*.tmp`, then `df -h ~` to see what you got back.
+    check:
+      script: |
+        [ -f ~/srv/web/cache/keep/settings.conf ] || { echo "settings.conf is gone! The server needs it. Reset the sandbox to restore it."; exit 1; }
+        n=$(find ~/srv/web/cache/old -name '*.tmp' 2>/dev/null | wc -l)
+        [ "$n" -eq 0 ] || { echo "There are still $n .tmp files in ~/srv/web/cache/old"; exit 1; }
+      success: "Space is back. But look closely at df -h ~ and du -sh ~ ..."
+
+  - title: Catch the ghost file
+    body: |
+      Compare the two views now:
+
+      ```
+      df -h ~      # the filesystem: still about 90 MB used
+      du -sh ~     # all the files we can see: about 1 MB
+      ```
+      Around 90 MB is used by a file **nobody can see**. A colleague ran `rm` on the huge
+      `debug.log`, but `rm` only removes the file's *name*. The web server still has it open,
+      so its data stays on disk until the server closes it.
+
+      ![A deleted but open file](diagram:incident-deleted-file)
+
+      Find which process holds a deleted file:
+
+      ```
+      lsof +L1                                # open files with 0 links (deleted)
+      ls -l /proc/*/fd 2>/dev/null | grep deleted
+      ```
+      Then free the space **without taking the website down**. Truncate the file through the
+      process's file descriptor, replacing `PID` and `FD` with what you found:
+
+      ```
+      : > /proc/PID/fd/FD
+      ```
+      (Restarting the server would also free it, but then you need to start it again.)
+    hint: |
+      `lsof +L1` shows `server.sh` with FD `3w` and a deleted `debug.log`. Run
+      `: > /proc/$(pgrep -f server.sh)/fd/3`, then `df -h ~`.
+    check:
+      script: |
+        pgrep -f '^([^ ]*/)?bash [^ ]*srv/web/server[.]sh$' >/dev/null || { echo "The web server isn't running any more. Start it again: setsid nohup ~/srv/web/server.sh >/dev/null 2>&1 &"; exit 1; }
+        for fd in /proc/[0-9]*/fd/*; do
+          case "$(readlink "$fd" 2>/dev/null)" in
+            *"(deleted)")
+              size=$(stat -L -c %s "$fd" 2>/dev/null || echo 0)
+              [ "$size" -gt 1000000 ] && { echo "A process still holds a deleted file of $((size / 1000000)) MB: $(readlink "$fd")"; exit 1; } ;;
+          esac
+        done
+        exit 0
+      success: "df and du agree again, and the website never went down."
+
+  - title: Get warned next time
+    body: |
+      Disks rarely fill up in one second. They creep up for weeks. Write a tiny monitor,
+      `~/srv/web/disk-alert.sh`, that checks how full **your home filesystem** is:
+      - over **80%**: print `ALERT` and exit with status `1`
+      - otherwise: print `OK` and exit with status `0`
+
+      `df` can print just the percentage:
+
+      ```
+      df --output=pcent ~ | tail -n 1 | tr -dc '0-9'
+      ```
+      Make the script executable and run it. A real server would run it every few minutes from cron
+      or a monitoring agent.
+    hint: |
+      ```
+      cat > ~/srv/web/disk-alert.sh <<'SH'
+      #!/bin/bash
+      used=$(df --output=pcent ~ | tail -n 1 | tr -dc '0-9')
+      if [ "$used" -gt 80 ]; then echo ALERT; exit 1; fi
+      echo OK
+      SH
+      chmod +x ~/srv/web/disk-alert.sh
+      ```
+    check:
+      timeoutSeconds: 15
+      script: |
+        s=~/srv/web/disk-alert.sh
+        [ -f "$s" ] || { echo "Create ~/srv/web/disk-alert.sh"; exit 1; }
+        [ -x "$s" ] || { echo "disk-alert.sh isn't executable yet (chmod +x)."; exit 1; }
+        out=$("$s" 2>&1); rc=$?
+        [ $rc -eq 0 ] && echo "$out" | grep -q OK || { echo "With the disk mostly empty your script printed '$out' (exit $rc). Expected OK, exit 0."; exit 1; }
+        # Now fill the disk to about 90% and run it again.
+        read -r size used <<< "$(df -B1 --output=size,used ~ | tail -n 1)"
+        need=$(( size * 90 / 100 - used ))
+        if [ "$need" -gt 0 ]; then head -c "$need" /dev/zero > ~/.alert-test 2>/dev/null; fi
+        out=$("$s" 2>&1); rc=$?
+        rm -f ~/.alert-test
+        [ $rc -eq 1 ] && echo "$out" | grep -q ALERT || { echo "With the disk 90% full your script printed '$out' (exit $rc). Expected ALERT, exit 1."; exit 1; }
+wrapup: |
+  You worked a classic outage end to end:
+  - `df` for the filesystem's view, `du` to find *where* the space went.
+  - Delete precisely: list first, keep what the service needs.
+  - **Deleted but open** files keep using space. `lsof +L1` finds them, and truncating
+    `/proc/PID/fd/N` frees the space without downtime.
+  - Prevent the next one: monitoring that warns at 80%, and log rotation (`logrotate` with
+    `copytruncate`, or a server that reopens its logs) so nobody has to `rm` a live log.
