@@ -71,7 +71,9 @@ jobs:
       - name: Pull AWS simulator image (moto)
         run: ./scripts/local.sh build aws
       - name: End-to-end tests (solve every lesson; try to break out of the sandboxes)
-        run: E2E=1 CONTAINER_SOCKET=/var/run/docker.sock node --test "test/*.test.js"
+        # One file at a time: each SandboxManager removes "orphaned" sandboxes on startup,
+        # which would include the other file's sandboxes if they ran in parallel.
+        run: E2E=1 CONTAINER_SOCKET=/var/run/docker.sock node --test --test-concurrency=1 "test/*.test.js"
         working-directory: app
 
       - name: Security scans (gitleaks files + history, shellcheck, hadolint, trivy fs/config/image)

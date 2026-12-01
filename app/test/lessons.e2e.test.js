@@ -1,6 +1,6 @@
 // End-to-end: solves every lesson inside a real sandbox and asserts that each
 // check fails before the step is done and passes after. Needs a container engine:
-//   E2E=1 CONTAINER_SOCKET=/run/user/$(id -u)/podman/podman.sock node --test "test/*.test.js"
+//   E2E=1 CONTAINER_SOCKET=/run/user/$(id -u)/podman/podman.sock node --test --test-concurrency=1 "test/*.test.js"
 // Add E2E_ONLY=<regex> to run only matching lesson ids.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

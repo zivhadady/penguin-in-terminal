@@ -108,7 +108,7 @@ case "${1:-up}" in
   logs) "$ENGINE" logs -f pit-app ;;
   test)
     (cd app && npm test)
-    (cd app && E2E=1 CONTAINER_SOCKET="$(socket)" node --test "test/*.test.js")
+    (cd app && E2E=1 CONTAINER_SOCKET="$(socket)" node --test --test-concurrency=1 "test/*.test.js")
     ;;
   scan) ./scripts/scan.sh ;;
   sbom) ./scripts/sbom.sh ;;
