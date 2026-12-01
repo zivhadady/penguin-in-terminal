@@ -28,7 +28,7 @@ RUN apk add --no-cache git \
  && go build -ldflags "-s -w" -o /out/ ./cmd/kwok ./cmd/kwokctl \
  && /out/kwokctl --version
 
-FROM docker.io/library/alpine:3.23.8 AS fetch
+FROM docker.io/library/alpine:3.24.4 AS fetch
 ARG KUBE_VERSION ETCD_VERSION
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 WORKDIR /out
