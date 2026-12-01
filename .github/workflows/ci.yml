@@ -64,7 +64,7 @@ jobs:
       - name: Build images
         run: ./scripts/local.sh build
       - name: End-to-end tests (solve every lesson; try to break out of the sandboxes)
-        run: E2E=1 CONTAINER_SOCKET=/var/run/docker.sock node --test test/
+        run: E2E=1 CONTAINER_SOCKET=/var/run/docker.sock node --test "test/*.test.js"
         working-directory: app
 
       - name: Security scans (gitleaks files + history, shellcheck, hadolint, trivy fs/config/image)
