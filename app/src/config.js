@@ -5,21 +5,36 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const int = (v, d) => (v === undefined || v === '' ? d : Number.parseInt(v, 10));
+const list = (v) => (v ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 
 export const config = {
   port: int(process.env.PORT, 8080),
   host: process.env.HOST ?? '0.0.0.0',
   // Public origin of the site, used to reject cross-site WebSocket / POST requests.
   publicOrigin: process.env.PUBLIC_ORIGIN ?? 'http://localhost:8080',
+  // Reverse proxies whose X-Forwarded-For we believe (e.g. "127.0.0.1" behind Caddy on the same host).
+  trustProxy: process.env.TRUST_PROXY === 'true' ? true : process.env.TRUST_PROXY || false,
   contentDir: process.env.CONTENT_DIR ?? path.resolve(here, '../../content'),
   publicDir: path.resolve(here, '../public'),
 
   auth: {
     // "dev"  : local only, a single fake user (refuses to start if NODE_ENV=production)
     // "alb"  : AWS ALB + Cognito; identity comes from the signed x-amzn-oidc-data header
+    // "github": "Sign in with GitHub" (OAuth app); the app keeps a signed session cookie
     mode: process.env.AUTH_MODE ?? 'dev',
     awsRegion: process.env.AWS_REGION ?? 'us-east-1',
     albArn: process.env.ALB_ARN ?? '',
+    github: {
+      clientId: process.env.GITHUB_CLIENT_ID ?? '',
+      clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '',
+      // Signs session cookies. At least 32 random characters; rotating it signs everyone out.
+      sessionSecret: process.env.SESSION_SECRET ?? '',
+      sessionHours: int(process.env.SESSION_HOURS, 72),
+      // Sign-up is open, so brand-new throwaway accounts are refused.
+      minAccountAgeDays: int(process.env.GITHUB_MIN_ACCOUNT_AGE_DAYS, 30),
+      // Comma-separated GitHub logins that may not sign in (checked on every request).
+      blockedUsers: list(process.env.GITHUB_BLOCKED_USERS),
+    },
   },
 
   progress: {
@@ -54,7 +69,15 @@ export function assertSafeConfig() {
   if (config.auth.mode === 'alb' && !config.auth.albArn) {
     throw new Error('AUTH_MODE=alb requires ALB_ARN so tokens from other load balancers are rejected');
   }
-  if (!['dev', 'alb'].includes(config.auth.mode)) {
+  if (config.auth.mode === 'github') {
+    const gh = config.auth.github;
+    if (!gh.clientId || !gh.clientSecret) throw new Error('AUTH_MODE=github requires GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET');
+    if (gh.sessionSecret.length < 32) throw new Error('AUTH_MODE=github requires SESSION_SECRET with at least 32 characters');
+    if (!config.publicOrigin.startsWith('https://') && process.env.NODE_ENV === 'production') {
+      throw new Error('AUTH_MODE=github in production requires an https:// PUBLIC_ORIGIN');
+    }
+  }
+  if (!['dev', 'alb', 'github'].includes(config.auth.mode)) {
     throw new Error(`Unknown AUTH_MODE "${config.auth.mode}"`);
   }
 }
