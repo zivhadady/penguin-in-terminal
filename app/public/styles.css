@@ -272,3 +272,12 @@ blockquote { margin: 12px 0; padding: 8px 14px; border-left: 3px solid var(--war
 .tree-row.t-dir .name { color: #93c5fd; }
 .tree-row .mode { margin-left: auto; color: #fbbf24; background: transparent !important; }
 .tree-row .mode small { color: #64748b; }
+
+/* sign-in page (AUTH_MODE=github) */
+.signin { max-width: 560px; text-align: center; padding-top: 48px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.signin h1 { font-size: 28px; margin: 8px 0 0; }
+.signin .lead { color: var(--muted); font-size: 17px; }
+.signin .small { font-size: 13px; max-width: 440px; color: var(--muted); }
+.btn.big { padding: 12px 22px; font-size: 16px; }
+.signin-problem { background: var(--surface-2); border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; text-align: left; }
+.user form { margin: 0; }

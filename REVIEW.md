@@ -20,6 +20,8 @@ Learners are untrusted and have a shell. Any change to `app/src/sandbox.js`,
 ## 2. Authentication and web security - blocking
 - Every `/api/*` route, including WebSockets, stays behind the `onRequest` auth + origin hook.
 - ALB tokens: signature, `signer` (our ALB ARN) and expiry must all be verified.
+- GitHub sign-in: `state` checked against its cookie before any call to GitHub; session cookies
+  stay `__Host-`, `HttpOnly`, `Secure`, signed, short-lived; the blocklist is checked on every request.
 - `AUTH_MODE=dev` must remain impossible with `NODE_ENV=production`.
 - No inline scripts or new external origins that would weaken the CSP.
 - Lesson check scripts and setup scripts are never sent to the browser.

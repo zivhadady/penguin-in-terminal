@@ -21,7 +21,8 @@ async function api(path, { method = 'GET', body } = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
-    // ALB session expired: a full reload sends the user through sign-in again.
+    // GitHub sign-in: show the sign-in page. ALB: a full reload sends the user through sign-in.
+    if (data.signIn) throw Object.assign(new Error('Please sign in'), { status: 401, signIn: data.signIn });
     location.reload();
   }
   if (!res.ok) throw Object.assign(new Error(data.error ?? `Request failed (${res.status})`), { status: res.status });
@@ -106,6 +107,7 @@ async function route() {
       try {
         await fn(m);
       } catch (err) {
+        if (err.signIn) return renderSignIn(err.signIn);
         view.replaceChildren(h('div', { class: 'container' }, h('h2', {}, 'Something went wrong'), h('p', {}, err.message), h('a', { href: '#/' }, '← Back to tracks')));
       }
       view.focus({ preventScroll: true });
@@ -365,6 +367,27 @@ async function renderLesson(id) {
   terminal.restart();
 }
 
+// ---------- sign in (AUTH_MODE=github) ----------
+const SIGN_IN_PROBLEMS = {
+  cancelled: 'Sign-in was cancelled.',
+  expired: 'That sign-in link expired. Please try again.',
+  'github-error': 'GitHub could not be reached. Please try again in a minute.',
+  'new-account': 'To keep the platform free of abuse, GitHub accounts must be at least a month old to sign in.',
+  blocked: 'This account can no longer sign in.',
+};
+
+function renderSignIn(loginUrl) {
+  const problem = SIGN_IN_PROBLEMS[new URLSearchParams(location.search).get('signin')];
+  document.getElementById('user').replaceChildren();
+  view.replaceChildren(h('div', { class: 'container signin' },
+    h('img', { src: '/icon.svg', alt: '', width: 72, height: 72 }),
+    h('h1', {}, 'Learn Linux, Git, AWS and Kubernetes in a real terminal'),
+    h('p', { class: 'lead' }, 'Every learner gets a private Linux sandbox in the browser: type real commands, press "Check my work", and get instant feedback. Free.'),
+    problem ? h('p', { class: 'signin-problem', role: 'alert' }, problem) : null,
+    h('a', { class: 'btn primary big', href: loginUrl }, 'Sign in with GitHub'),
+    h('p', { class: 'muted small' }, 'We only read your public GitHub profile (username and display name) to keep your progress. No repository access, no emails, and we never post anything.')));
+}
+
 // ---------- about ----------
 function renderAbout() {
   view.replaceChildren(h('div', { class: 'container prose' },
@@ -393,5 +416,8 @@ api('/api/me').then(({ user, authMode }) => {
   const el = document.getElementById('user');
   el.replaceChildren(h('span', {}, user.name));
   if (authMode === 'alb') el.append(h('a', { class: 'btn small', href: '/logout' }, 'Sign out'));
+  if (authMode === 'github') {
+    el.append(h('form', { method: 'post', action: '/auth/logout' }, h('button', { class: 'btn small', type: 'submit' }, 'Sign out')));
+  }
 }).catch(() => {});
 route();

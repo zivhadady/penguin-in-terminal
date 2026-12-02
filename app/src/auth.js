@@ -7,6 +7,14 @@
 import crypto from 'node:crypto';
 import { importSPKI, jwtVerify, decodeProtectedHeader } from 'jose';
 import { config } from './config.js';
+import { createGithubAuth } from './github-auth.js';
+
+let github;
+/** The GitHub sign-in handlers (AUTH_MODE=github), created on first use. */
+export function githubAuth() {
+  github ??= createGithubAuth({ github: config.auth.github, publicOrigin: config.publicOrigin });
+  return github;
+}
 
 const keyCache = new Map();
 
@@ -33,7 +41,7 @@ async function verifyAlbToken(token) {
   return payload;
 }
 
-/** Opaque, stable user id that never exposes the raw Cognito subject. */
+/** Opaque, stable user id that never exposes the raw Cognito / GitHub subject. */
 export function userKey(sub) {
   return crypto.createHash('sha256').update(`pit:${sub}`).digest('hex').slice(0, 24);
 }
@@ -42,6 +50,10 @@ export function userKey(sub) {
 export async function identify(request) {
   if (config.auth.mode === 'dev') {
     return { id: userKey('dev-user'), name: 'Local learner', email: 'learner@localhost' };
+  }
+  if (config.auth.mode === 'github') {
+    const session = await githubAuth().readSession(request);
+    return session && { id: userKey(session.sub), name: session.name, email: '', login: session.login };
   }
   const token = request.headers['x-amzn-oidc-data'];
   if (typeof token !== 'string' || token.length > 8192) return null;
