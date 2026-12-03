@@ -1,11 +1,11 @@
 # Web app image. Build from the repository root:
 #   podman build -f app/Containerfile -t localhost/pit-app .
-FROM docker.io/library/node:24-alpine AS deps
+FROM docker.io/library/node:25-alpine AS deps
 WORKDIR /srv/app
 COPY app/package.json app/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
-FROM docker.io/library/node:24-alpine
+FROM docker.io/library/node:25-alpine
 RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 ENV NODE_ENV=production \
     PORT=8080 \
